@@ -1,0 +1,140 @@
+import { z } from "zod";
+
+export type DeploymentMode = "PUBLIC" | "PRIVATE";
+
+const PLACEHOLDER_TOKENS = [
+  "replace-with-a-random-32-byte-secret",
+  "changeme",
+  "[[",
+] as const;
+
+function hasPlaceholderValue(val: string | undefined): boolean {
+  if (!val) return false;
+  const lower = val.toLowerCase();
+  return PLACEHOLDER_TOKENS.some((token) => lower.includes(token));
+}
+
+const serverEnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).optional(),
+  DEPLOYMENT_MODE: z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC"),
+  ALLOWED_EMAILS: z.string().optional(),
+  MAINTENANCE_MODE: z.enum(["true", "false"]).optional(),
+  MONGODB_URI: z
+    .string()
+    .trim()
+    .min(1, "MONGODB_URI is required")
+    .refine(
+      (val) => val.startsWith("mongodb://") || val.startsWith("mongodb+srv://"),
+      "MONGODB_URI must start with mongodb:// or mongodb+srv://",
+    )
+    .refine((val) => !hasPlaceholderValue(val), "MONGODB_URI still contains a placeholder value"),
+  AUTH_SECRET: z
+    .string()
+    .trim()
+    .min(16, "AUTH_SECRET must be at least 16 characters")
+    .refine((val) => !hasPlaceholderValue(val), "AUTH_SECRET still contains a placeholder value"),
+  AUTH_URL: z.string().trim().url("AUTH_URL must be a valid URL").optional(),
+  NEXT_PUBLIC_APP_URL: z
+    .string()
+    .trim()
+    .url("NEXT_PUBLIC_APP_URL must be a valid URL")
+    .optional(),
+  AUTH_GOOGLE_ID: z.string().trim().optional(),
+  AUTH_GOOGLE_SECRET: z.string().trim().optional(),
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASS: z.string().trim().optional(),
+  EMAIL_FROM: z.string().trim().optional(),
+});
+
+export function getDeploymentMode(env: NodeJS.ProcessEnv = process.env): DeploymentMode {
+  return env.DEPLOYMENT_MODE?.trim().toUpperCase() === "PRIVATE" ? "PRIVATE" : "PUBLIC";
+}
+
+export function isPrivateDeployment(env: NodeJS.ProcessEnv = process.env): boolean {
+  return getDeploymentMode(env) === "PRIVATE";
+}
+
+export function isMaintenanceMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.MAINTENANCE_MODE?.trim().toLowerCase() === "true";
+}
+
+export function getAllowedEmails(env: NodeJS.ProcessEnv = process.env): string[] {
+  const raw = env.ALLOWED_EMAILS ?? "";
+  return raw
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function isEmailAllowedForDeployment(
+  email: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (!isPrivateDeployment(env)) {
+    return true;
+  }
+  const allowed = getAllowedEmails(env);
+  if (allowed.length === 0) {
+    return false;
+  }
+  return allowed.includes(email.trim().toLowerCase());
+}
+
+/**
+ * Validates required runtime environment variables using Zod.
+ * Throws an actionable error if required config is missing or still uses placeholder defaults.
+ */
+export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
+  const normalizedAuthSecret = env.AUTH_SECRET?.trim() || env.NEXTAUTH_SECRET?.trim() || "";
+  const candidate = {
+    NODE_ENV: env.NODE_ENV,
+    DEPLOYMENT_MODE: getDeploymentMode(env),
+    ALLOWED_EMAILS: env.ALLOWED_EMAILS,
+    MAINTENANCE_MODE: env.MAINTENANCE_MODE,
+    MONGODB_URI: env.MONGODB_URI,
+    AUTH_SECRET: normalizedAuthSecret,
+    AUTH_URL: env.AUTH_URL?.trim() || undefined,
+    NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL?.trim() || undefined,
+    AUTH_GOOGLE_ID: env.AUTH_GOOGLE_ID,
+    AUTH_GOOGLE_SECRET: env.AUTH_GOOGLE_SECRET,
+    SMTP_HOST: env.SMTP_HOST,
+    SMTP_PORT: env.SMTP_PORT || undefined,
+    SMTP_USER: env.SMTP_USER,
+    SMTP_PASS: env.SMTP_PASS,
+    EMAIL_FROM: env.EMAIL_FROM,
+  };
+
+  const parsed = serverEnvSchema.safeParse(candidate);
+  if (!parsed.success) {
+    const messages = parsed.error.issues.map(
+      (issue) => `  - ${issue.path.join(".") || "env"}: ${issue.message}`,
+    );
+    throw new Error(`Invalid server environment configuration:\n${messages.join("\n")}`);
+  }
+
+  const hasGoogleId = Boolean(parsed.data.AUTH_GOOGLE_ID);
+  const hasGoogleSecret = Boolean(parsed.data.AUTH_GOOGLE_SECRET);
+  if (hasGoogleId !== hasGoogleSecret) {
+    throw new Error(
+      "Invalid server environment configuration:\n  - AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET must both be set when configuring Google OAuth",
+    );
+  }
+
+  if (parsed.data.DEPLOYMENT_MODE === "PRIVATE") {
+    const emails = getAllowedEmails(env);
+    if (emails.length === 0) {
+      throw new Error(
+        "Invalid server environment configuration:\n  - ALLOWED_EMAILS must contain at least one email address when DEPLOYMENT_MODE=PRIVATE",
+      );
+    }
+    const emailValidator = z.email();
+    const invalid = emails.filter((e) => !emailValidator.safeParse(e).success);
+    if (invalid.length > 0) {
+      throw new Error(
+        `Invalid server environment configuration:\n  - ALLOWED_EMAILS contains invalid email(s): ${invalid.join(", ")}`,
+      );
+    }
+  }
+}

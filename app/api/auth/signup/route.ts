@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api/json";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { assertSameOrigin, clientIp } from "@/lib/auth/request-security";
-import { AppError } from "@/lib/errors";
+import { isEmailAllowedForDeployment } from "@/lib/env";
+import { AppError, ForbiddenError } from "@/lib/errors";
 import { signupSchema } from "@/schemas/auth";
 import { createTenantWithOwner } from "@/services/tenant.service";
 
@@ -37,6 +38,10 @@ export async function POST(request: Request) {
         },
         { status: 400 },
       );
+    }
+
+    if (!isEmailAllowedForDeployment(parsed.data.email)) {
+      throw new ForbiddenError("Sign-up is restricted to authorized company emails");
     }
 
     await createTenantWithOwner(parsed.data);

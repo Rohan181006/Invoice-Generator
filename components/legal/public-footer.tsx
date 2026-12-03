@@ -19,7 +19,13 @@ export function openCookiePreferencesModal() {
   }
 }
 
-export function PublicFooter({ compact = false }: { compact?: boolean }) {
+export function PublicFooter({
+  compact = false,
+  internalOnly = process.env.NEXT_PUBLIC_DEPLOYMENT_MODE === "PRIVATE",
+}: {
+  compact?: boolean;
+  internalOnly?: boolean;
+}) {
   return (
     <footer
       className={
@@ -30,7 +36,9 @@ export function PublicFooter({ compact = false }: { compact?: boolean }) {
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
-          <p className="font-medium text-heading">Invoice Studio</p>
+          <p className="font-medium text-heading">
+            Invoice Studio{internalOnly ? " · Internal use only" : ""}
+          </p>
           <p className="text-xs text-muted-foreground">
             {LEGAL_PLACEHOLDERS.COMPANY_LEGAL_NAME} · {LEGAL_PLACEHOLDERS.SUPPORT_EMAIL}
           </p>

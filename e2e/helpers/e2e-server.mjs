@@ -407,6 +407,7 @@ async function main() {
       AUTH_GOOGLE_ID: "mock-google-client",
       AUTH_GOOGLE_SECRET: "mock-google-secret",
       AUTH_GOOGLE_MOCK_ISSUER: OIDC_URL,
+      E2E_ALLOW_MOCK_OIDC: "1",
       SMTP_HOST: "127.0.0.1",
       SMTP_PORT: String(SMTP_PORT),
       SMTP_USER: "test",

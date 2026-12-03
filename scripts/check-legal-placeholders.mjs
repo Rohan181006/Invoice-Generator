@@ -56,6 +56,11 @@ if (isCli) {
       .map((item) => `  - ${item.source}: ${item.placeholders.join(", ")}`)
       .join("\n");
 
+    if (process.env.DEPLOYMENT_MODE?.trim().toUpperCase() === "PRIVATE") {
+      console.warn("[legal-check] Skipping placeholder gate because DEPLOYMENT_MODE=PRIVATE.");
+      process.exit(0);
+    }
+
     if (process.env.ALLOW_LEGAL_PLACEHOLDERS === "1") {
       console.warn(
         `[legal-check] Continuing pre-launch build because ALLOW_LEGAL_PLACEHOLDERS=1. Remaining placeholders:\n${summary}`,

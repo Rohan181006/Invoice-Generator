@@ -17,7 +17,7 @@ const cspDirectives = [
   "object-src 'none'",
   "frame-ancestors 'self'",
   "base-uri 'self'",
-  "form-action 'self' https://accounts.google.com http://127.0.0.1:4199",
+  `form-action 'self' https://accounts.google.com${isProd ? "" : " http://127.0.0.1:4199"}`,
 ].join("; ");
 
 const nextConfig: NextConfig = {
@@ -37,19 +37,6 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
-      ...(isProd
-        ? [
-            {
-              source: "/_next/static/:path*",
-              headers: [
-                {
-                  key: "Cache-Control",
-                  value: "public, max-age=31536000, immutable",
-                },
-              ],
-            },
-          ]
-        : []),
       {
         source: "/:path*",
         headers: [

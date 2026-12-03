@@ -1,4 +1,5 @@
 import { connectToDatabase } from "@/lib/db/mongoose";
+import { isEmailAllowedForDeployment } from "@/lib/env";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import type { Role } from "@/lib/tenancy/types";
 import { UserModel } from "@/models/user.model";
@@ -39,6 +40,9 @@ export async function resolveGoogleUser(input: {
   const email = (profile?.email || "").trim().toLowerCase();
 
   if (!profile || profile.email_verified !== true || !email || !googleId) {
+    return null;
+  }
+  if (!isEmailAllowedForDeployment(email)) {
     return null;
   }
 

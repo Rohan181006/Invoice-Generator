@@ -21,6 +21,9 @@ if (process.env.MONGODB_URI === undefined) {
 }
 
 async function main() {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_PROD_SEED !== "1") {
+    throw new Error("Refusing to run demo seed script in NODE_ENV=production (set ALLOW_PROD_SEED=1 to override).");
+  }
   await connectToDatabase();
 
   const input = signupSchema.parse({

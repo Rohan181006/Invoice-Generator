@@ -4,6 +4,7 @@ import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { connectToDatabase } from "@/lib/db/mongoose";
+import { isEmailAllowedForDeployment } from "@/lib/env";
 import { resolveGoogleUser, type GoogleOAuthProfile } from "@/lib/auth/google-account";
 import { getUserSessionState } from "@/lib/auth/session-state";
 import { UserModel } from "@/models/user.model";
@@ -13,9 +14,11 @@ import { checkRateLimit, resetRateLimit } from "./rate-limit";
 import { clientIp } from "./request-security";
 import { writeAuditLog } from "@/services/audit.service";
 
+const allowMockOidc =
+  process.env.NODE_ENV !== "production" || process.env.E2E_ALLOW_MOCK_OIDC === "1";
 const mockIssuerCandidate = process.env.AUTH_GOOGLE_MOCK_ISSUER?.trim();
 const mockGoogleIssuer =
-  mockIssuerCandidate && mockIssuerCandidate.startsWith("http://127.0.0.1:")
+  allowMockOidc && mockIssuerCandidate && mockIssuerCandidate.startsWith("http://127.0.0.1:")
     ? mockIssuerCandidate
     : undefined;
 
@@ -53,6 +56,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         const { email, password } = parsed.data;
+        if (!isEmailAllowedForDeployment(email)) {
+          return null;
+        }
         const requestHeaders = await headers();
         const rateLimitKey = `login:${clientIp(requestHeaders)}:${email}`;
         const rateLimit = checkRateLimit(rateLimitKey, {
