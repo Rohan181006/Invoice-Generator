@@ -3,7 +3,7 @@
 import { Pencil, Printer } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DeleteInvoiceButton } from "@/components/invoices/delete-invoice-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,9 @@ export function InvoicesTable({
   canDelete: boolean;
 }) {
   const router = useRouter();
+  useEffect(() => {
+    router.refresh();
+  }, [router]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchOpen, setBatchOpen] = useState(false);
   const [pageCountText, setPageCountText] = useState<string>(() =>

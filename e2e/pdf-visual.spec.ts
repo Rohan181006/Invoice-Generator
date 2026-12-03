@@ -146,6 +146,31 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     const lastIdx = pdf40Parsed.pages.length - 1;
     expect(pdf40Parsed.pages[lastIdx]!.text).toContain("Authorised signatory");
     expect(pdf40Parsed.pages[0]!.text).not.toContain("Authorised signatory");
+
+    // 3. 15-particular invoice (with shipment row, terms & signature) fits cleanly on 1 single page
+    const rows15 = Array.from({ length: 15 }, (_, i) => ({
+      description: `Single Page Service Line #${i + 1}`,
+      sacCode: "996713",
+      taxType: "TAXABLE" as const,
+      amountRupees: 100,
+      cgstPercent: 9,
+      sgstPercent: 9,
+      igstPercent: 0,
+    }));
+    const inv15Res = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", {
+      ...buildReferenceInvoiceForm(recipient.id, { invoiceNumber: `INV/PDF15/${tag}` }),
+      particulars: rows15,
+    });
+    expect(inv15Res.status).toBe(201);
+    const { invoice: inv15 } = inv15Res.json;
+    await apiPost(page, `/api/invoices/${inv15.id}/finalize`);
+
+    const pdf15Res = await page.request.get(`/api/invoices/${inv15.id}/pdf`);
+    expect(pdf15Res.status()).toBe(200);
+    const pdf15Parsed = await extractPdfTextPerPage(await pdf15Res.body());
+    expect(pdf15Parsed.numPages).toBe(1);
+    expect(pdf15Parsed.pages[0]!.text).toContain("Single Page Service Line #15");
+    expect(pdf15Parsed.pages[0]!.text).toContain("Authorised signatory");
   });
 
   test("visual baseline checks on public auth and invoice sheet screens", async ({ page }) => {

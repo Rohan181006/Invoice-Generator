@@ -113,7 +113,14 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.getByLabel("Select Library Warehouse Charge").check();
     await page.getByRole("button", { name: /Add selected/i }).click();
 
+    // Verify default blank row is replaced when saved particular is inserted
+    await expect(page.getByLabel("Item 1 description")).toHaveValue("Library Warehouse Charge");
+    await expect(page.getByLabel("Item 2 description")).toHaveCount(0);
+
     // Verify Move Up/Down & Remove row with confirm modal
+    await page.getByRole("button", { name: "Add Item" }).click();
+    await page.getByLabel("Item 2 description").fill("Temporary Second Row");
+    await page.getByRole("button", { name: "Down" }).nth(0).click();
     await expect(page.getByLabel("Item 2 description")).toHaveValue("Library Warehouse Charge");
     await page.getByRole("button", { name: "Up" }).nth(1).click();
     await expect(page.getByLabel("Item 1 description")).toHaveValue("Library Warehouse Charge");

@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  ArrowLeft,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
@@ -12,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -140,6 +142,14 @@ function ratesForGstType(gstType: GstType) {
   return gstType === "INTRA_STATE"
     ? { cgstPercent: 9, sgstPercent: 9, igstPercent: 0 }
     : { cgstPercent: 0, sgstPercent: 0, igstPercent: 18 };
+}
+
+function isBlankParticularRow(row: InvoiceParticularFormValue): boolean {
+  return (
+    row.description.trim() === "" &&
+    (row.sacCode ?? "").trim() === "" &&
+    Number(row.amountRupees ?? 0) === 0
+  );
 }
 
 function buildDefaults(props: Props): InvoiceFormValues {
@@ -884,12 +894,30 @@ export function InvoiceForm(props: Props) {
     setPendingDeleteRow({ kind: "particular", index });
   }, []);
 
+  const appendParticularsWithoutBlankDefault = useCallback(
+    (incoming: InvoiceParticularFormValue[]) => {
+      if (incoming.length === 0) {
+        return;
+      }
+      const currentRows = getValues("particulars") ?? [];
+      const nonBlankRows = currentRows.filter((row) => !isBlankParticularRow(row));
+      if (nonBlankRows.length !== currentRows.length) {
+        particularsArray.replace([...nonBlankRows, ...incoming]);
+      } else {
+        incoming.forEach((line) => {
+          particularsArray.append(line);
+        });
+      }
+    },
+    [getValues, particularsArray],
+  );
+
   function addFromLibrary() {
-    libraryItems
+    const selectedLines = libraryItems
       .filter((item) => selectedIds.has(item.id))
-      .forEach((item) => {
+      .map((item): InvoiceParticularFormValue => {
         const defaultRupees = item.defaultAmount == null ? 0 : paiseToRupees(item.defaultAmount);
-        const line: InvoiceParticularFormValue = {
+        return {
           libraryId: item.id,
           description: item.description,
           sacCode: item.sacCode,
@@ -899,8 +927,8 @@ export function InvoiceForm(props: Props) {
           sgstPercent: bpsToPercent(item.defaultSgstRate),
           igstPercent: bpsToPercent(item.defaultIgstRate),
         };
-        particularsArray.append(line);
       });
+    appendParticularsWithoutBlankDefault(selectedLines);
     setSelectedIds(new Set());
     setLibraryOpen(false);
   }
@@ -919,9 +947,7 @@ export function InvoiceForm(props: Props) {
       setMessage("No previous particulars found");
       return;
     }
-    data.particulars.forEach((line) => {
-      particularsArray.append(line);
-    });
+    appendParticularsWithoutBlankDefault(data.particulars);
     setMessage("Previous particulars added");
   }
 
@@ -1025,6 +1051,12 @@ export function InvoiceForm(props: Props) {
             {props.canDelete && activeInvoiceId && (
               <DeleteInvoiceHeaderAction control={control} activeInvoiceId={activeInvoiceId} />
             )}
+            <Button asChild variant="outline">
+              <Link href="/invoices" onClick={() => router.refresh()}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Back</span>
+              </Link>
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -1565,6 +1597,7 @@ export function InvoiceForm(props: Props) {
               onClick={() => {
                 setSendModalOpen(false);
                 router.push("/invoices");
+                router.refresh();
               }}
             >
               Back to Invoices

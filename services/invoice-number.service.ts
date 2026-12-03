@@ -49,18 +49,10 @@ async function seedCounterSequenceForFinancialYear(
   tenantId: ReturnType<typeof toObjectId>,
   financialYear: string,
 ): Promise<number> {
-  const existingCounter = await CounterModel.findOne({ tenantId, financialYear })
-    .select("sequence")
-    .lean();
-  if (existingCounter) {
-    return existingCounter.sequence;
-  }
-
   // Only inspect invoices belonging to the same financial year so April 1 rollovers restart at 0001.
   const fyRegex = new RegExp(`/${escapeRegex(financialYear)}/`);
   const existingInvoices = await InvoiceModel.find({
     tenantId,
-    isDeleted: false,
     invoiceNumber: { $regex: fyRegex },
   })
     .select("invoiceNumber")
@@ -76,7 +68,7 @@ async function seedCounterSequenceForFinancialYear(
   try {
     const initialized = await CounterModel.findOneAndUpdate(
       { tenantId, financialYear },
-      { $setOnInsert: { sequence: maxSeq } },
+      { $max: { sequence: maxSeq } },
       { upsert: true, new: true },
     ).lean();
     return initialized?.sequence ?? maxSeq;
@@ -84,7 +76,7 @@ async function seedCounterSequenceForFinancialYear(
     const afterRace = await CounterModel.findOne({ tenantId, financialYear })
       .select("sequence")
       .lean();
-    return afterRace?.sequence ?? maxSeq;
+    return Math.max(afterRace?.sequence ?? 0, maxSeq);
   }
 }
 
@@ -150,4 +142,39 @@ export async function nextInvoiceNumber(
   }
 
   throw new Error("Could not allocate a unique invoice number");
+}
+
+/**
+ * Re-sync the financial-year sequence counter to the highest remaining invoice
+ * number in MongoDB after an invoice is deleted.
+ */
+export async function resyncCounterForDate(
+  ctx: TenantContext,
+  invoiceDate: Date,
+  financialYearStartMonth: number,
+): Promise<void> {
+  await connectToDatabase();
+  const financialYear = financialYearForDate(invoiceDate, financialYearStartMonth || 4);
+  const tenantId = toObjectId(ctx.tenantId, "tenantId");
+  const fyRegex = new RegExp(`/${escapeRegex(financialYear)}/`);
+
+  const remaining = await InvoiceModel.find({
+    tenantId,
+    invoiceNumber: { $regex: fyRegex },
+  })
+    .select("invoiceNumber")
+    .lean();
+
+  let maxSeq = 0;
+  for (const doc of remaining) {
+    if (typeof doc.invoiceNumber === "string") {
+      maxSeq = Math.max(maxSeq, extractTrailingSequence(doc.invoiceNumber));
+    }
+  }
+
+  await CounterModel.findOneAndUpdate(
+    { tenantId, financialYear },
+    { $set: { sequence: maxSeq } },
+    { upsert: true },
+  );
 }

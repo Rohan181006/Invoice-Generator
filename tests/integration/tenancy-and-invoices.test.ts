@@ -314,24 +314,32 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
     expect(actions).toContain("CANCEL_INVOICE");
   });
 
-  it("writes DELETE_INVOICE audit log, soft-deletes drafts, and rejects deleting FINAL invoices", async () => {
+  it("writes DELETE_INVOICE audit log, removes deleted invoices from MongoDB, and resyncs numbering", async () => {
     const { ctxA, recA } = await seedTwoTenants();
     setSessionIdentity(ctxA);
 
     const draftRes = await createInvoiceHandler(
       makeJsonRequest("http://localhost:3000/api/invoices", "POST", buildReferenceInvoiceForm(recA.id)),
     );
-    const { invoice: draftInv } = (await draftRes.json()) as { invoice: { id: string } };
+    const { invoice: draftInv } = (await draftRes.json()) as {
+      invoice: { id: string; invoiceNumber: string };
+    };
     const delDraftRes = await deleteInvoiceHandler(
       makeJsonRequest(`http://localhost:3000/api/invoices/${draftInv.id}`, "DELETE"),
       { params: Promise.resolve({ id: draftInv.id }) },
     );
     expect(delDraftRes.status).toBe(200);
+    expect(
+      await InvoiceModel.findOne({ _id: draftInv.id, tenantId: ctxA.tenantId }).lean(),
+    ).toBeNull();
 
     const finalDraftRes = await createInvoiceHandler(
       makeJsonRequest("http://localhost:3000/api/invoices", "POST", buildReferenceInvoiceForm(recA.id)),
     );
-    const { invoice: finalInv } = (await finalDraftRes.json()) as { invoice: { id: string } };
+    const { invoice: finalInv } = (await finalDraftRes.json()) as {
+      invoice: { id: string; invoiceNumber: string };
+    };
+    expect(finalInv.invoiceNumber).toBe(draftInv.invoiceNumber);
     await finalizeInvoiceHandler(
       makeJsonRequest(`http://localhost:3000/api/invoices/${finalInv.id}/finalize`, "POST"),
       { params: Promise.resolve({ id: finalInv.id }) },
@@ -340,7 +348,10 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
       makeJsonRequest(`http://localhost:3000/api/invoices/${finalInv.id}`, "DELETE"),
       { params: Promise.resolve({ id: finalInv.id }) },
     );
-    expect([400, 409]).toContain(delFinalRes.status);
+    expect(delFinalRes.status).toBe(200);
+    expect(
+      await InvoiceModel.findOne({ _id: finalInv.id, tenantId: ctxA.tenantId }).lean(),
+    ).toBeNull();
 
     const actions = (
       await AuditLogModel.find({ tenantId: ctxA.tenantId }).select("action").lean()

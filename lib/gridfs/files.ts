@@ -206,3 +206,33 @@ export async function saveCachedInvoicePdf(
     stream.end(pdfBuffer);
   });
 }
+
+export async function deleteCachedInvoicePdfs(
+  ctx: TenantContext,
+  invoiceId: string,
+): Promise<void> {
+  const db = await getDatabase();
+  const docs = await db
+    .collection<CachedPdfFileDocument>(`${INVOICE_PDFS_BUCKET}.files`)
+    .find(
+      {
+        "metadata.tenantId": ctx.tenantId,
+        "metadata.invoiceId": invoiceId,
+      },
+      { projection: { _id: 1 } },
+    )
+    .toArray();
+
+  if (docs.length === 0) {
+    return;
+  }
+
+  const bucket = await getBucket(INVOICE_PDFS_BUCKET);
+  await Promise.all(
+    docs.map((doc) =>
+      bucket.delete(doc._id).catch(() => {
+        void 0;
+      }),
+    ),
+  );
+}

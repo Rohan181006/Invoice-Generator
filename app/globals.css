@@ -458,6 +458,64 @@
   gap: 4mm;
 }
 
+.invoice-document.invoice-compact {
+  padding: 6mm 8mm;
+  font-size: 8.25pt;
+  line-height: 1.24;
+}
+
+.invoice-document.invoice-compact .doc-topline {
+  padding-bottom: 2.5mm;
+}
+
+.invoice-document.invoice-compact .doc-parties {
+  margin-top: 3mm;
+  gap: 3.5mm;
+}
+
+.invoice-document.invoice-compact .doc-card {
+  padding: 2mm 2.8mm;
+}
+
+.invoice-document.invoice-compact .doc-table {
+  margin-top: 3mm;
+  font-size: 7.75pt;
+}
+
+.invoice-document.invoice-compact .doc-table th {
+  padding: 1.2mm 1.5mm;
+  font-size: 7pt;
+}
+
+.invoice-document.invoice-compact .doc-table td {
+  padding: 1.05mm 1.5mm;
+}
+
+.invoice-document.invoice-compact .doc-summary-grid {
+  margin-top: 3mm;
+  gap: 6mm;
+}
+
+.invoice-document.invoice-compact .doc-totals-stack {
+  gap: 0.7mm;
+  font-size: 7.85pt;
+}
+
+.invoice-document.invoice-compact .doc-balance-box {
+  margin-top: 1mm;
+  padding: 1.4mm 2.5mm;
+  font-size: 8.5pt;
+}
+
+.invoice-document.invoice-compact .doc-bottom {
+  padding-top: 3mm;
+  gap: 6mm;
+}
+
+.invoice-document.invoice-compact .doc-generated-note {
+  margin-top: 2.5mm;
+}
+
 @media print {
   @page {
     size: A4;

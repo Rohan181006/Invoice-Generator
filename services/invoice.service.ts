@@ -4,9 +4,11 @@ import { connectToDatabase } from "@/lib/db/mongoose";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { toInvoiceDraft, toInvoiceParticularFormValue } from "@/lib/gst/invoice-mapper";
 import { toInvoiceDetail, toInvoiceSummary, type InvoiceDetail, type InvoiceSummary } from "@/lib/invoices/serialize";
+import { deleteCachedInvoicePdfs } from "@/lib/gridfs/files";
 import {
   buildTenantFilter,
   scopedCount,
+  scopedDeleteOne,
   scopedFind,
   scopedFindById,
   scopedFindOneAndUpdate,
@@ -24,7 +26,7 @@ import { RecipientModel } from "@/models/recipient.model";
 import type { InvoiceFormValues, InvoiceParticularFormValue } from "@/schemas/invoice";
 import { writeAuditLog } from "./audit.service";
 import { getCompanyProfile } from "./company.service";
-import { nextInvoiceNumber } from "./invoice-number.service";
+import { nextInvoiceNumber, resyncCounterForDate } from "./invoice-number.service";
 
 export type InvoiceListParams = {
   search?: string;
@@ -250,34 +252,30 @@ export async function deleteInvoice(ctx: TenantContext, id: string): Promise<voi
   await connectToDatabase();
   const invoiceObjectId = toObjectId(id, "invoiceId");
   const existing = await scopedFindById(InvoiceModel, ctx, invoiceObjectId)
-    .select("status isDeleted")
+    .select("invoiceDate isDeleted")
     .lean();
 
   if (!existing || existing.isDeleted) {
     throw new NotFoundError("Invoice not found");
   }
-  if (existing.status !== "DRAFT") {
-    throw new ValidationError("Only draft invoices can be deleted");
-  }
 
-  const deleted = await scopedFindOneAndUpdate(
-    InvoiceModel,
-    ctx,
-    { _id: invoiceObjectId, status: "DRAFT", isDeleted: false },
-    { $set: { isDeleted: true, deletedAt: new Date() } },
-  ).lean();
-
-  if (!deleted) {
+  const deleted = await scopedDeleteOne(InvoiceModel, ctx, { _id: invoiceObjectId });
+  if (deleted.deletedCount === 0) {
     throw new NotFoundError("Invoice not found");
   }
 
-  await writeAuditLog({
-    tenantId: ctx.tenantId,
-    userId: ctx.userId,
-    action: "DELETE_INVOICE",
-    entity: "Invoice",
-    entityId: id,
-  });
+  const profile = await getCompanyProfile(ctx);
+  await Promise.all([
+    deleteCachedInvoicePdfs(ctx, id),
+    resyncCounterForDate(ctx, existing.invoiceDate, profile.financialYearStartMonth),
+    writeAuditLog({
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      action: "DELETE_INVOICE",
+      entity: "Invoice",
+      entityId: id,
+    }),
+  ]);
 
   invalidateInvoiceCaches(ctx.tenantId);
 }

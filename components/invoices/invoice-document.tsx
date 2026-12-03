@@ -110,14 +110,19 @@ export const InvoiceDocument = memo(function InvoiceDocument({
   const cgstLabel = `CGST${uniformRateSuffix(taxableLines.map((line) => line.cgstRate))}`;
   const sgstLabel = `SGST${uniformRateSuffix(taxableLines.map((line) => line.sgstRate))}`;
   const igstLabel = `IGST${uniformRateSuffix(taxableLines.map((line) => line.igstRate))}`;
+  const isCompactSinglePage =
+    model.particulars.length >= 7 && model.particulars.length <= 15;
 
   return (
     <article
-      className={
-        preview
-          ? "invoice-theme-lock invoice-document invoice-preview"
-          : "invoice-theme-lock invoice-document"
-      }
+      className={[
+        "invoice-theme-lock",
+        "invoice-document",
+        preview ? "invoice-preview" : "",
+        isCompactSinglePage ? "invoice-compact" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       style={customAccent}
     >
       {/* Top header */}
@@ -386,11 +391,15 @@ export const InvoiceDocument = memo(function InvoiceDocument({
               alt="Authorised signature"
               width={130}
               height={46}
-              className="mx-auto object-contain"
+              className={
+                isCompactSinglePage
+                  ? "mx-auto max-h-9 w-auto object-contain"
+                  : "mx-auto object-contain"
+              }
               unoptimized
             />
           ) : (
-            <div className="h-12" />
+            <div className={isCompactSinglePage ? "h-8" : "h-12"} />
           )}
           <div className="doc-sig-line mt-1 pt-1">Authorised signatory</div>
           <div className="doc-ink-strong font-semibold">{model.issuer.name}</div>
