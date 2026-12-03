@@ -11,12 +11,10 @@ import {
   readPrivacyExportFile,
   savePrivacyExportFile,
 } from "@/lib/gridfs/files";
-import { getUserConsentHistory } from "@/lib/legal/consent";
 import { maskBankAccountNumber } from "@/lib/privacy/mask";
 import { scopedDeleteMany, toObjectId } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { AuditLogModel } from "@/models/audit-log.model";
-import { ConsentRecordModel } from "@/models/consent-record.model";
 import { CounterModel } from "@/models/counter.model";
 import { GrievanceReportModel } from "@/models/grievance-report.model";
 import { InvoiceModel } from "@/models/invoice.model";
@@ -64,13 +62,12 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
     const userId = job.userId.toString();
     const tenantId = job.tenantId?.toString();
     const user = await UserModel.findById(userId)
-      .select("name email role authProviders acceptedTermsVersion acceptedPrivacyVersion createdAt")
+      .select("name email role authProviders createdAt")
       .lean();
     if (!user) {
       throw new NotFoundError("User not found");
     }
 
-    const consents = await getUserConsentHistory(userId);
     const exportBundle: Record<string, unknown> = {
       exportedAt: new Date().toISOString(),
       scope: job.type === "export_tenant" ? "tenant" : "user",
@@ -80,11 +77,8 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
         email: user.email,
         role: user.role,
         authProviders: user.authProviders,
-        acceptedTermsVersion: user.acceptedTermsVersion ?? "",
-        acceptedPrivacyVersion: user.acceptedPrivacyVersion ?? "",
         createdAt: user.createdAt,
       },
-      consentRecords: consents,
     };
 
     const csvFiles: Record<string, string> = {};
@@ -93,19 +87,17 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       const ctx: TenantContext = { tenantId, userId, role: "OWNER" };
       const tenantObjectId = toObjectId(tenantId, "tenantId");
 
-      const [tenant, recipients, particulars, invoices, tenantConsents] = await Promise.all([
+      const [tenant, recipients, particulars, invoices] = await Promise.all([
         TenantModel.findById(tenantObjectId).lean(),
         RecipientModel.find({ tenantId: tenantObjectId }).lean(),
         RecipientParticularModel.find({ tenantId: tenantObjectId }).lean(),
         InvoiceModel.find({ tenantId: tenantObjectId }).lean(),
-        ConsentRecordModel.find({ tenantId: tenantObjectId }).sort({ acceptedAt: -1 }).lean(),
       ]);
 
       const sanitizedTenant = tenant
         ? {
             id: tenant._id.toString(),
             name: tenant.name,
-            acceptedDpaVersion: tenant.acceptedDpaVersion ?? "",
             companyProfile: {
               ...tenant.companyProfile,
               bankAccounts: (tenant.companyProfile?.bankAccounts ?? []).map((acct) => ({
@@ -120,13 +112,6 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
         : null;
 
       exportBundle.tenant = sanitizedTenant;
-      exportBundle.tenantConsentRecords = tenantConsents.map((c) => ({
-        document: c.document,
-        version: c.version,
-        acceptedAt: c.acceptedAt,
-        method: c.method,
-        signerName: c.signerName,
-      }));
       exportBundle.recipients = recipients;
       exportBundle.particulars = particulars;
       exportBundle.invoices = invoices;
@@ -292,7 +277,6 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
     const gridFsDeleted = await deleteAllTenantGridFsFiles(tenantId);
 
     await Promise.all([
-      ConsentRecordModel.deleteMany({ $or: [{ tenantId: tenantObjectId }, { userId: { $in: userIds } }] }),
       PasswordResetRequestModel.deleteMany({ userId: { $in: userIds } }),
       PasswordResetTokenModel.deleteMany({ userId: { $in: userIds } }),
       GrievanceReportModel.deleteMany({ tenantId: tenantObjectId }),
@@ -323,7 +307,6 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
   } else {
     const userObjectId = toObjectId(userId, "userId");
     await Promise.all([
-      ConsentRecordModel.deleteMany({ userId: userObjectId }),
       PasswordResetRequestModel.deleteMany({ userId: userObjectId }),
       PasswordResetTokenModel.deleteMany({ userId: userObjectId }),
       UserModel.deleteOne({ _id: userObjectId }),
@@ -482,7 +465,7 @@ export async function submitGrievance(
 
 export async function getPrivacyDashboardState(ctx: TenantContext) {
   await connectToDatabase();
-  const [user, jobs, consents] = await Promise.all([
+  const [user, jobs] = await Promise.all([
     UserModel.findById(ctx.userId).select("+passwordHash role email name").lean(),
     PrivacyJobModel.find({
       userId: toObjectId(ctx.userId, "userId"),
@@ -491,14 +474,12 @@ export async function getPrivacyDashboardState(ctx: TenantContext) {
       .sort({ createdAt: -1 })
       .limit(15)
       .lean(),
-    getUserConsentHistory(ctx.userId),
   ]);
 
   return {
     isOwner: ctx.role === "OWNER",
     hasPassword: Boolean(user?.passwordHash),
     userEmail: user?.email ?? "",
-    consents,
     jobs: jobs.map((job) => ({
       id: job._id.toString(),
       type: job.type,

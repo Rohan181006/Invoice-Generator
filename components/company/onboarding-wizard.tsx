@@ -3,7 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { getCsrfToken, useSession } from "next-auth/react";
-import Link from "next/link";
 import { useState, type ComponentType } from "react";
 import { FormProvider, useForm, type FieldPath } from "react-hook-form";
 import {
@@ -17,8 +16,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldError } from "@/components/ui/field-error";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   onboardingProfileSchema,
   type CompanyProfileValues,
@@ -70,22 +67,16 @@ const steps: {
 export function OnboardingWizard({
   initialProfile,
   needsTenantCreation = false,
-  defaultSignerName = "",
 }: {
   initialProfile: CompanyProfileValues;
   needsTenantCreation?: boolean;
-  defaultSignerName?: string;
 }) {
-  const { update: updateSession, data: sessionData } = useSession();
+  const { update: updateSession } = useSession();
   const [step, setStep] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const form = useForm<OnboardingProfileValues, unknown, OnboardingProfileValues>({
     resolver: zodResolver(onboardingProfileSchema),
-    defaultValues: {
-      ...initialProfile,
-      acceptDpa: false,
-      dpaSignerName: defaultSignerName || sessionData?.user?.name || "",
-    },
+    defaultValues: initialProfile,
     mode: "onSubmit",
   });
 
@@ -110,7 +101,6 @@ export function OnboardingWizard({
       const updated = await updateSession({
         tenantId: payload.tenantId,
         onboardingComplete: true,
-        legalConsentCurrent: true,
       }).catch(() => null);
       if (!updated?.user?.tenantId) {
         const csrfToken = await getCsrfToken();
@@ -122,7 +112,6 @@ export function OnboardingWizard({
             data: {
               tenantId: payload.tenantId,
               onboardingComplete: true,
-              legalConsentCurrent: true,
             },
           }),
         });
@@ -173,56 +162,6 @@ export function OnboardingWizard({
               </div>
             ) : (
               <Content />
-            )}
-
-            {isLastStep && (
-              <div className="space-y-4 rounded-[14px] border border-border bg-panel p-4">
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-heading">
-                    Data Processing Agreement (DPA)
-                  </p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    You are responsible for having a lawful basis to store your customers&apos;
-                    details.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="dpaSignerName" className="text-xs">
-                    Authorized signer full name
-                  </Label>
-                  <Input
-                    id="dpaSignerName"
-                    placeholder="Full name"
-                    {...form.register("dpaSignerName")}
-                  />
-                  <FieldError message={form.formState.errors.dpaSignerName?.message} />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-relaxed text-foreground">
-                    <input
-                      id="acceptDpa"
-                      type="checkbox"
-                      className="mt-1 h-4 w-4 shrink-0 rounded border border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      {...form.register("acceptDpa")}
-                    />
-                    <span>
-                      I accept the{" "}
-                      <Link
-                        href="/dpa"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-semibold text-primary underline underline-offset-2"
-                      >
-                        Data Processing Agreement
-                      </Link>{" "}
-                      on behalf of this company.
-                    </span>
-                  </label>
-                  <FieldError message={form.formState.errors.acceptDpa?.message} />
-                </div>
-              </div>
             )}
 
             <FieldError message={status} />

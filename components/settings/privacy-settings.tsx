@@ -2,7 +2,6 @@
 
 import { AlertCircle, Cookie, Download, MailCheck, ShieldAlert, Trash2 } from "lucide-react";
 import { signOut } from "next-auth/react";
-import Link from "next/link";
 import { useState } from "react";
 import { openCookiePreferencesModal } from "@/components/legal/public-footer";
 import { Button } from "@/components/ui/button";
@@ -16,14 +15,6 @@ export type PrivacyStatePayload = {
   isOwner: boolean;
   hasPassword: boolean;
   userEmail: string;
-  consents: Array<{
-    id: string;
-    document: string;
-    version: string;
-    acceptedAt: string;
-    method: string;
-    signerName?: string;
-  }>;
   jobs: Array<{
     id: string;
     type: string;
@@ -227,66 +218,28 @@ export function PrivacySettingsClient({ initialState }: { initialState: PrivacyS
         </CardContent>
       </Card>
 
-      {/* 2. Accepted legal documents & cookie consent */}
+      {/* 2. Cookie settings */}
       <Card>
         <CardHeader>
-          <CardTitle>Accepted legal documents &amp; cookie consent</CardTitle>
+          <CardTitle>Cookie preferences</CardTitle>
           <CardDescription>
-            History of agreements accepted for your account and workspace, plus cookie consent
-            management.
+            Review essential cookies or manage optional cookie settings.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-panel p-4">
             <div className="flex items-center gap-3">
               <Cookie className="h-5 w-5 text-heading" aria-hidden="true" />
               <div>
                 <p className="text-sm font-semibold text-heading">Cookie &amp; tracking settings</p>
                 <p className="text-xs text-muted-foreground">
-                  Review essential cookies or withdraw optional analytics consent anytime.
+                  Review essential cookies or adjust optional analytics preferences anytime.
                 </p>
               </div>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={openCookiePreferencesModal}>
-              Withdraw consent / manage cookies
+              Manage cookies
             </Button>
-          </div>
-
-          <div className="overflow-x-auto rounded-[14px] border border-border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-panel text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-2.5">Document</th>
-                  <th className="px-4 py-2.5">Version</th>
-                  <th className="px-4 py-2.5">Method</th>
-                  <th className="px-4 py-2.5">Accepted At</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {state.consents.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-4 text-center text-muted-foreground">
-                      No consent records recorded yet.
-                    </td>
-                  </tr>
-                ) : (
-                  state.consents.map((item) => (
-                    <tr key={item.id}>
-                      <td className="px-4 py-2.5 font-medium text-heading">
-                        <Link href={`/${item.document}`} className="underline underline-offset-2">
-                          {item.document.toUpperCase()}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-2.5">v{item.version}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{item.method}</td>
-                      <td className="px-4 py-2.5 text-xs text-muted-foreground">
-                        {item.acceptedAt.slice(0, 16).replace("T", " ")} UTC
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
           </div>
         </CardContent>
       </Card>
@@ -313,7 +266,7 @@ export function PrivacySettingsClient({ initialState }: { initialState: PrivacyS
                 <li>
                   {deleteScope === "tenant"
                     ? "All Tenant users, company profile, recipients, particulars, invoices, GridFS logos/signatures, and cached PDFs."
-                    : "Your user profile, login credentials, password reset tokens, and personal consent records."}
+                    : "Your user profile, login credentials, and password reset tokens."}
                 </li>
                 <li>An audit entry and confirmation email are recorded upon completion.</li>
               </ul>

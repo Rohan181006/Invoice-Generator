@@ -8,8 +8,6 @@ declare module "next-auth" {
       role: Role;
       sessionVersion: number;
       onboardingComplete: boolean;
-      legalConsentCurrent: boolean;
-      termsPrivacyCurrent?: boolean;
       revoked?: boolean;
       name?: string | null;
       email?: string | null;
@@ -22,8 +20,6 @@ declare module "next-auth" {
     role: Role;
     sessionVersion: number;
     onboardingComplete: boolean;
-    legalConsentCurrent?: boolean;
-    termsPrivacyCurrent?: boolean;
   }
 }
 
@@ -34,8 +30,6 @@ declare module "@auth/core/jwt" {
     role: Role;
     sessionVersion: number;
     onboardingComplete: boolean;
-    legalConsentCurrent?: boolean;
-    termsPrivacyCurrent?: boolean;
     revoked?: boolean;
   }
 }

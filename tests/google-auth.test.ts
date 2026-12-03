@@ -49,12 +49,6 @@ vi.mock("@/lib/auth/auth", () => ({
   auth: async () => mem.authSession,
 }));
 
-vi.mock("@/models/consent-record.model", () => ({
-  ConsentRecordModel: {
-    insertMany: async () => [],
-  },
-}));
-
 vi.mock("@/models/user.model", () => ({
   UserModel: {
     findOne: async (filter: Record<string, unknown>) =>
@@ -252,7 +246,6 @@ describe("Google OAuth account rules, onboarding, and tenant isolation", () => {
         defaultTerms: "",
         defaultNotes: "",
       },
-      { acceptDpa: true, dpaSignerName: "New Founder" },
     );
 
     expect(onboarded.onboardingComplete).toBe(true);

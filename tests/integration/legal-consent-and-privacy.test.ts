@@ -5,15 +5,11 @@ import { NextRequest } from "next/server";
 import { POST as signupHandler } from "@/app/api/auth/signup/route";
 import { PATCH as patchCompanyHandler } from "@/app/api/company/profile/route";
 import { POST as createInvoiceHandler } from "@/app/api/invoices/route";
-import { POST as postConsentHandler } from "@/app/api/legal/consent/route";
 import { POST as postPrivacyExportHandler } from "@/app/api/privacy/export/route";
 import { GET as downloadPrivacyExportHandler } from "@/app/api/privacy/exports/[jobId]/route";
 import { POST as postPrivacyDeleteHandler } from "@/app/api/privacy/delete/route";
 import { POST as postGrievanceHandler } from "@/app/api/privacy/grievance/route";
-import { authConfig } from "@/lib/auth/config";
-import { resolveGoogleUser } from "@/lib/auth/google-account";
 import { resetRateLimit } from "@/lib/auth/rate-limit";
-import { getUserSessionState } from "@/lib/auth/session-state";
 import { getDatabase } from "@/lib/db/mongoose";
 import { setEmailHookForTest, type SendEmailInput } from "@/lib/email";
 import {
@@ -23,8 +19,6 @@ import {
   saveCachedInvoicePdf,
   uploadTenantFile,
 } from "@/lib/gridfs/files";
-import { setLegalVersionOverridesForTest } from "@/lib/legal/consent";
-import { ConsentRecordModel } from "@/models/consent-record.model";
 import { GrievanceReportModel } from "@/models/grievance-report.model";
 import { InvoiceModel } from "@/models/invoice.model";
 import { PasswordResetRequestModel } from "@/models/password-reset.model";
@@ -50,7 +44,6 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  setLegalVersionOverridesForTest(null);
   await resetMemoryMongo();
   resetDefaultHeadersAndCookies();
   setSessionIdentity(null);
@@ -62,169 +55,11 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  setLegalVersionOverridesForTest(null);
   setEmailHookForTest(null);
   await stopMemoryMongo();
 });
 
-describe("Legal consent records, version bumps, tenant-scoped export/deletion, and retention", () => {
-  it("blocks signup without acceptLegal checkbox and records ConsentRecord for email & Google sign-up", async () => {
-    // Sign-up without checkbox must fail
-    const rejected = await signupHandler(
-      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
-        companyName: "Consent Co",
-        name: "Owner",
-        email: "consent@example.com",
-        password: "Password1!",
-        confirmPassword: "Password1!",
-        acceptLegal: false,
-      }),
-    );
-    expect(rejected.status).toBe(400);
-
-    // Valid email sign-up records Terms + Privacy ConsentRecords
-    const accepted = await signupHandler(
-      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
-        companyName: "Consent Co",
-        name: "Owner",
-        email: "consent@example.com",
-        password: "Password1!",
-        confirmPassword: "Password1!",
-        acceptLegal: true,
-      }),
-    );
-    expect(accepted.status).toBe(201);
-
-    const emailUser = await UserModel.findOne({ email: "consent@example.com" }).lean();
-    expect(emailUser?.acceptedTermsVersion).toBe("1.0");
-    expect(emailUser?.acceptedPrivacyVersion).toBe("1.0");
-
-    const emailConsents = await ConsentRecordModel.find({ userId: emailUser!._id }).lean();
-    expect(emailConsents.map((c) => c.document).sort()).toEqual(["privacy", "terms"]);
-    expect(emailConsents.every((c) => c.method === "checkbox")).toBe(true);
-
-    // Google sign-up also records Terms + Privacy ConsentRecords automatically on first sign-in
-    const googleUser = await resolveGoogleUser({
-      providerAccountId: "sub-legal-1",
-      profile: {
-        email: "google.legal@gmail.com",
-        email_verified: true,
-        name: "Google Founder",
-        sub: "sub-legal-1",
-      },
-      ip: "203.0.113.10",
-      userAgent: "VitestAgent/1.0",
-    });
-    expect(googleUser).not.toBeNull();
-    const googleConsents = await ConsentRecordModel.find({ userId: googleUser!.id }).lean();
-    expect(googleConsents.map((c) => c.document).sort()).toEqual(["privacy", "terms"]);
-    expect(googleConsents.every((c) => c.method === "google" && c.ip === "203.0.113.10")).toBe(true);
-  });
-
-  it("requires DPA acceptance at onboarding and enforces re-consent modal/block on version bump", async () => {
-    const googleUser = await resolveGoogleUser({
-      providerAccountId: "sub-dpa-1",
-      profile: {
-        email: "dpa.owner@gmail.com",
-        email_verified: true,
-        name: "DPA Owner",
-        sub: "sub-dpa-1",
-      },
-    });
-    setSessionIdentity({
-      id: googleUser!.id,
-      tenantId: "",
-      role: "OWNER",
-      onboardingComplete: false,
-    });
-
-    // Reject onboarding without DPA acceptance
-    const noDpaRes = await patchCompanyHandler(
-      makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", {
-        ...VALID_COMPANY_FIXTURE,
-        acceptDpa: false,
-        dpaSignerName: "DPA Owner",
-      }),
-    );
-    expect(noDpaRes.status).toBe(400);
-
-    // Succeed with DPA acceptance & record DPA ConsentRecord
-    const okDpaRes = await patchCompanyHandler(
-      makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", {
-        ...VALID_COMPANY_FIXTURE,
-        acceptDpa: true,
-        dpaSignerName: "DPA Owner",
-      }),
-    );
-    expect(okDpaRes.status).toBe(200);
-    const onboarded = (await okDpaRes.json()) as { tenantId: string };
-
-    const dpaRecords = await ConsentRecordModel.find({
-      tenantId: onboarded.tenantId,
-      document: "dpa",
-    }).lean();
-    expect(dpaRecords).toHaveLength(1);
-    expect(dpaRecords[0]?.signerName).toBe("DPA Owner");
-    expect(dpaRecords[0]?.method).toBe("onboarding");
-
-    // Material Terms version bump -> session becomes outdated -> middleware blocks app/APIs
-    setLegalVersionOverridesForTest({ terms: "2.0" });
-    const sessionStateAfterBump = await getUserSessionState(googleUser!.id, { bypassCache: true });
-    expect(sessionStateAfterBump?.legalConsentCurrent).toBe(false);
-
-    const blockedPage = authConfig.callbacks.authorized({
-      auth: {
-        user: {
-          id: googleUser!.id,
-          tenantId: onboarded.tenantId,
-          role: "OWNER",
-          onboardingComplete: true,
-          legalConsentCurrent: false,
-          termsPrivacyCurrent: false,
-        },
-      } as never,
-      request: {
-        nextUrl: new URL("http://localhost:3000/dashboard"),
-        url: "http://localhost:3000/dashboard",
-      } as never,
-    });
-    expect((blockedPage as Response).headers.get("location")).toContain("/consent");
-
-    const blockedApi = authConfig.callbacks.authorized({
-      auth: {
-        user: {
-          id: googleUser!.id,
-          tenantId: onboarded.tenantId,
-          role: "OWNER",
-          onboardingComplete: true,
-          legalConsentCurrent: false,
-          termsPrivacyCurrent: false,
-        },
-      } as never,
-      request: {
-        nextUrl: new URL("http://localhost:3000/api/invoices"),
-        url: "http://localhost:3000/api/invoices",
-      } as never,
-    });
-    expect((blockedApi as Response).status).toBe(403);
-
-    // Accepting v2.0 via modal endpoint restores legalConsentCurrent
-    setSessionIdentity({
-      id: googleUser!.id,
-      tenantId: onboarded.tenantId,
-      role: "OWNER",
-      onboardingComplete: true,
-    });
-    const acceptV2Res = await postConsentHandler(
-      makeJsonRequest("http://localhost:3000/api/legal/consent", "POST", {
-        documents: ["terms"],
-      }),
-    );
-    expect(acceptV2Res.status).toBe(200);
-    const acceptV2Body = (await acceptV2Res.json()) as { legalConsentCurrent: boolean };
-    expect(acceptV2Body.legalConsentCurrent).toBe(true);
-  });
-
+describe("Tenant-scoped data export, grievance submission, deletion, and retention", () => {
   it("exports strictly tenant-scoped JSON+CSV data and purges all deleted tenant rows & GridFS/PDF files", async () => {
     // Tenant A setup
     await signupHandler(
@@ -234,7 +69,6 @@ describe("Legal consent records, version bumps, tenant-scoped export/deletion, a
         email: "owner.a@example.com",
         password: "Password1!",
         confirmPassword: "Password1!",
-        acceptLegal: true,
       }),
     );
     const userA = (await UserModel.findOne({ email: "owner.a@example.com" }).lean())!;
@@ -242,11 +76,7 @@ describe("Legal consent records, version bumps, tenant-scoped export/deletion, a
     setSessionIdentity(ctxA);
 
     await patchCompanyHandler(
-      makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", {
-        ...VALID_COMPANY_FIXTURE,
-        acceptDpa: true,
-        dpaSignerName: "Owner A",
-      }),
+      makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", VALID_COMPANY_FIXTURE),
     );
 
     const recA = await RecipientModel.create({
@@ -287,7 +117,6 @@ describe("Legal consent records, version bumps, tenant-scoped export/deletion, a
         email: "owner.b@example.com",
         password: "Password1!",
         confirmPassword: "Password1!",
-        acceptLegal: true,
       }),
     );
     const userB = (await UserModel.findOne({ email: "owner.b@example.com" }).lean())!;
@@ -364,7 +193,6 @@ describe("Legal consent records, version bumps, tenant-scoped export/deletion, a
     expect(await UserModel.countDocuments({ tenantId: userA.tenantId })).toBe(0);
     expect(await InvoiceModel.countDocuments({ tenantId: userA.tenantId })).toBe(0);
     expect(await RecipientModel.countDocuments({ tenantId: userA.tenantId })).toBe(0);
-    expect(await ConsentRecordModel.countDocuments({ tenantId: userA.tenantId })).toBe(0);
 
     const db = await getDatabase();
     for (const bucket of [TENANT_FILES_BUCKET, INVOICE_PDFS_BUCKET, PRIVACY_EXPORTS_BUCKET]) {

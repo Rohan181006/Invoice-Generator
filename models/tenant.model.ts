@@ -42,7 +42,6 @@ export interface ITenant {
   name: string;
   companyProfile: ICompanyProfile;
   onboardingCompleted: boolean;
-  acceptedDpaVersion?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -101,7 +100,6 @@ const tenantSchema = new Schema<ITenant>(
     name: { type: String, required: true, trim: true },
     companyProfile: { type: companyProfileSchema, required: true },
     onboardingCompleted: { type: Boolean, default: false },
-    acceptedDpaVersion: { type: String, default: "" },
   },
   { timestamps: true },
 );

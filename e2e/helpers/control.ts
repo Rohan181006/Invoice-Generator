@@ -118,7 +118,6 @@ export async function signUpAndOnboardViaUi(
   await page.getByLabel("Email").fill(opts.email);
   await page.locator('input[autocomplete="new-password"]').first().fill(opts.password);
   await page.locator('input[autocomplete="new-password"]').nth(1).fill(opts.password);
-  await page.locator('input[type="checkbox"]').first().check();
   await page.getByRole("button", { name: /Create account/i }).click();
   await page.waitForURL((url) => url.pathname === "/onboarding", { timeout: 20000 });
 
@@ -158,8 +157,6 @@ export async function signUpAndOnboardViaUi(
       await up2;
     }
   }
-  await page.locator("#dpaSignerName").fill(opts.name);
-  await page.locator("#acceptDpa").check();
   await page.getByRole("button", { name: "Finish setup" }).click();
   await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
 }
@@ -182,7 +179,6 @@ export async function createSignedUpUserViaApi(
       email: opts.email,
       password: opts.password,
       confirmPassword: opts.password,
-      acceptLegal: true,
     },
   });
   if (!signupRes.ok()) {

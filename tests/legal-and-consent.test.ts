@@ -11,8 +11,6 @@ import {
   substituteLegalPlaceholders,
 } from "@/lib/legal/documents";
 import { maskBankAccountNumber } from "@/lib/privacy/mask";
-import { onboardingProfileSchema } from "@/schemas/tenant";
-import { VALID_COMPANY_FIXTURE } from "./fixtures/invoice-fixtures";
 
 describe("Legal documents, placeholders, build check, and masking", () => {
   it("loads all current legal documents and archived v1.0 versions", () => {
@@ -63,29 +61,6 @@ describe("Legal documents, placeholders, build check, and masking", () => {
       failed = true;
     }
     expect(failed).toBe(true);
-  });
-
-  it("requires DPA acceptance and signer name in onboardingProfileSchema", () => {
-    const withoutDpa = onboardingProfileSchema.safeParse({
-      ...VALID_COMPANY_FIXTURE,
-      acceptDpa: false,
-      dpaSignerName: "Rohan",
-    });
-    expect(withoutDpa.success).toBe(false);
-
-    const withoutSigner = onboardingProfileSchema.safeParse({
-      ...VALID_COMPANY_FIXTURE,
-      acceptDpa: true,
-      dpaSignerName: "",
-    });
-    expect(withoutSigner.success).toBe(false);
-
-    const valid = onboardingProfileSchema.safeParse({
-      ...VALID_COMPANY_FIXTURE,
-      acceptDpa: true,
-      dpaSignerName: "Rohan Sharma",
-    });
-    expect(valid.success).toBe(true);
   });
 
   it("masks bank account numbers cleanly outside invoices", () => {

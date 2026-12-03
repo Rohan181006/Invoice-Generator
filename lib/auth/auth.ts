@@ -91,8 +91,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           role: user.role,
           sessionVersion: user.sessionVersion ?? 0,
           onboardingComplete: Boolean(user.onboardingComplete),
-          legalConsentCurrent: sessionState?.legalConsentCurrent ?? false,
-          termsPrivacyCurrent: sessionState?.termsPrivacyCurrent ?? false,
         };
       },
     }),
@@ -101,17 +99,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     ...authConfig.callbacks,
     async signIn({ user, account, profile }) {
       if (account?.provider === "google") {
-        const requestHeaders = await headers();
         const resolved = await resolveGoogleUser({
           profile: profile as GoogleOAuthProfile | undefined,
           providerAccountId: account.providerAccountId,
-          ip: clientIp(requestHeaders),
-          userAgent: requestHeaders.get("user-agent") ?? "",
         });
         if (!resolved) {
           return false;
         }
-        const sessionState = await getUserSessionState(resolved.id, { bypassCache: true });
         user.id = resolved.id;
         user.name = resolved.name;
         user.email = resolved.email;
@@ -120,8 +114,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         user.role = resolved.role;
         user.sessionVersion = resolved.sessionVersion;
         user.onboardingComplete = resolved.onboardingComplete;
-        user.legalConsentCurrent = sessionState?.legalConsentCurrent ?? !resolved.tenantId;
-        user.termsPrivacyCurrent = sessionState?.termsPrivacyCurrent ?? true;
         return true;
       }
       return true;
@@ -133,8 +125,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.role = user.role;
         token.sessionVersion = user.sessionVersion ?? 0;
         token.onboardingComplete = Boolean(user.onboardingComplete);
-        token.legalConsentCurrent = Boolean(user.legalConsentCurrent);
-        token.termsPrivacyCurrent = Boolean(user.termsPrivacyCurrent ?? true);
         token.revoked = false;
         return token;
       }
@@ -145,7 +135,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       // Check sessionVersion and latest tenantId/onboardingComplete in Node runtime.
       const dbUser = await getUserSessionState(token.id, {
-        bypassCache: trigger === "update" || !token.tenantId || !token.legalConsentCurrent,
+        bypassCache: trigger === "update" || !token.tenantId,
       });
 
       if (
@@ -160,8 +150,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       token.role = dbUser.role;
       token.sessionVersion = dbUser.sessionVersion;
       token.onboardingComplete = dbUser.onboardingComplete;
-      token.legalConsentCurrent = dbUser.legalConsentCurrent;
-      token.termsPrivacyCurrent = dbUser.termsPrivacyCurrent;
       token.revoked = false;
       return token;
     },
@@ -175,8 +163,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             role: "STAFF",
             sessionVersion: -1,
             onboardingComplete: false,
-            legalConsentCurrent: false,
-            termsPrivacyCurrent: false,
             revoked: true,
           },
         };
@@ -186,8 +172,6 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.role = token.role;
       session.user.sessionVersion = token.sessionVersion ?? 0;
       session.user.onboardingComplete = Boolean(token.onboardingComplete);
-      session.user.legalConsentCurrent = Boolean(token.legalConsentCurrent);
-      session.user.termsPrivacyCurrent = Boolean(token.termsPrivacyCurrent);
       session.user.revoked = Boolean(token.revoked);
       return session;
     },

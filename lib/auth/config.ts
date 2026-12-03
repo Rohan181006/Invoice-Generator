@@ -80,53 +80,15 @@ export const authConfig = {
         return false;
       }
 
-      if (user?.termsPrivacyCurrent === false) {
-        if (pathname === "/consent" || pathname === "/api/legal/consent") {
-          return true;
-        }
-        if (pathname.startsWith("/api/")) {
-          return Response.json(
-            { error: "Legal consent acceptance required", code: "CONSENT_REQUIRED" },
-            { status: 403 },
-          );
-        }
-        return Response.redirect(new URL("/consent", request.url));
-      }
-
       // Google sign-ups have no tenant yet; force /onboarding until company creation finishes.
       if (!user?.tenantId) {
-        if (
-          pathname === "/onboarding" ||
-          pathname === "/api/company/profile" ||
-          pathname === "/consent" ||
-          pathname === "/api/legal/consent"
-        ) {
+        if (pathname === "/onboarding" || pathname === "/api/company/profile") {
           return true;
         }
         if (pathname.startsWith("/api/")) {
           return Response.json({ error: "Company onboarding required" }, { status: 403 });
         }
         return Response.redirect(new URL("/onboarding", request.url));
-      }
-
-      // Block app/API access until current Terms, Privacy Policy, and Tenant DPA versions are accepted.
-      if (user?.legalConsentCurrent === false) {
-        if (
-          pathname === "/consent" ||
-          pathname === "/api/legal/consent" ||
-          (!user.onboardingComplete &&
-            (pathname === "/onboarding" || pathname === "/api/company/profile"))
-        ) {
-          return true;
-        }
-        if (pathname.startsWith("/api/")) {
-          return Response.json(
-            { error: "Updated legal consent required", code: "CONSENT_REQUIRED" },
-            { status: 403 },
-          );
-        }
-        const target = user.onboardingComplete ? "/consent" : "/onboarding";
-        return Response.redirect(new URL(target, request.url));
       }
 
       return true;
@@ -138,8 +100,6 @@ export const authConfig = {
         token.role = user.role;
         token.sessionVersion = user.sessionVersion ?? 0;
         token.onboardingComplete = Boolean(user.onboardingComplete);
-        token.legalConsentCurrent = Boolean(user.legalConsentCurrent ?? true);
-        token.termsPrivacyCurrent = Boolean(user.termsPrivacyCurrent ?? true);
         token.revoked = false;
       }
       return token;
@@ -150,8 +110,6 @@ export const authConfig = {
       session.user.role = token.role;
       session.user.sessionVersion = token.sessionVersion ?? 0;
       session.user.onboardingComplete = Boolean(token.onboardingComplete);
-      session.user.legalConsentCurrent = Boolean(token.legalConsentCurrent ?? true);
-      session.user.termsPrivacyCurrent = Boolean(token.termsPrivacyCurrent ?? true);
       session.user.revoked = Boolean(token.revoked);
       return session;
     },

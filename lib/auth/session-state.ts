@@ -1,9 +1,7 @@
 import { cache } from "react";
 import { safeRevalidateTag, sessionTag } from "@/lib/cache/tags";
 import { connectToDatabase } from "@/lib/db/mongoose";
-import { evaluateLegalConsentStatus } from "@/lib/legal/consent";
 import type { Role } from "@/lib/tenancy/types";
-import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 
 export type UserSessionState = {
@@ -13,35 +11,17 @@ export type UserSessionState = {
   sessionVersion: number;
   onboardingComplete: boolean;
   isActive: boolean;
-  legalConsentCurrent: boolean;
-  termsPrivacyCurrent: boolean;
 };
 
 async function loadUserSessionState(userId: string): Promise<UserSessionState | null> {
   await connectToDatabase();
   const user = await UserModel.findById(userId)
-    .select(
-      "_id tenantId role sessionVersion onboardingComplete isActive acceptedTermsVersion acceptedPrivacyVersion",
-    )
+    .select("_id tenantId role sessionVersion onboardingComplete isActive")
     .lean();
   if (!user) {
     return null;
   }
   const tenantId = user.tenantId ? user.tenantId.toString() : "";
-  let acceptedDpaVersion = "";
-  if (tenantId) {
-    const tenant = await TenantModel.findById(tenantId)
-      .select("acceptedDpaVersion")
-      .lean();
-    acceptedDpaVersion = tenant?.acceptedDpaVersion ?? "";
-  }
-
-  const consentStatus = evaluateLegalConsentStatus({
-    acceptedTermsVersion: user.acceptedTermsVersion,
-    acceptedPrivacyVersion: user.acceptedPrivacyVersion,
-    acceptedDpaVersion,
-    hasTenant: Boolean(tenantId),
-  });
 
   return {
     id: user._id.toString(),
@@ -50,8 +30,6 @@ async function loadUserSessionState(userId: string): Promise<UserSessionState | 
     sessionVersion: user.sessionVersion ?? 0,
     onboardingComplete: Boolean(user.onboardingComplete),
     isActive: Boolean(user.isActive),
-    legalConsentCurrent: consentStatus.allCurrent,
-    termsPrivacyCurrent: consentStatus.termsCurrent && consentStatus.privacyCurrent,
   };
 }
 

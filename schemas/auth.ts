@@ -29,9 +29,6 @@ const baseSignupFields = {
   name: z.string().trim().min(2, "Enter your full name").max(80),
   email: emailSchema,
   password: strongPasswordSchema,
-  acceptLegal: z
-    .boolean()
-    .refine((val) => val === true, "You must agree to the Terms and Conditions and Privacy Policy"),
 };
 
 export const signupSchema = z

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api/json";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
-import { assertSameOrigin, clientIp } from "@/lib/auth/request-security";
+import { assertSameOrigin } from "@/lib/auth/request-security";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { getAuthSessionUser, getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
@@ -49,16 +49,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const rawBody = (payload && typeof payload === "object" && !Array.isArray(payload)
-      ? payload
-      : {}) as Record<string, unknown>;
-
-    const result = await completeOnboardingForUser(authUser, parsed.data, {
-      acceptDpa: rawBody.acceptDpa === true,
-      dpaSignerName: typeof rawBody.dpaSignerName === "string" ? rawBody.dpaSignerName : "",
-      ip: clientIp(request.headers),
-      userAgent: request.headers.get("user-agent") ?? "",
-    });
+    const result = await completeOnboardingForUser(authUser, parsed.data);
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof AppError) {

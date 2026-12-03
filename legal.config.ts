@@ -127,9 +127,6 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentSlug, LegalDocumentMeta> = {
   },
 };
 
-export const REQUIRED_USER_CONSENT_DOCS: readonly ConsentDocumentSlug[] = ["terms", "privacy"];
-export const REQUIRED_TENANT_CONSENT_DOCS: readonly ConsentDocumentSlug[] = ["dpa"];
-
 /**
  * Operational schedule defaults used by background jobs until exact lawyer-approved
  * retention numbers replace [[N]] in legal.config.ts.

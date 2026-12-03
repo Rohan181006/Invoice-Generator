@@ -18,7 +18,7 @@ export default function PrivacySettingsPage() {
         <div>
           <h1 className="text-2xl font-semibold">Privacy &amp; Data</h1>
           <p className="text-sm text-muted-foreground">
-            Export your data, review accepted agreements, manage cookies, or delete your account.
+            Export your data, manage cookies, or delete your account.
           </p>
         </div>
         <nav aria-label="Settings sections" className="flex flex-wrap items-center gap-2">
