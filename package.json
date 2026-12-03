@@ -17,7 +17,10 @@
     "test:a11y": "playwright test --project=chromium e2e/a11y.spec.ts",
     "test:all": "npm run test:unit && npm run test:int && npm run test:e2e && npm run test:visual && npm run test:a11y",
     "test:watch": "vitest",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "db:ensure-indexes": "tsx scripts/ensure-indexes.ts",
+    "migrate:cleanup": "tsx scripts/migrate-release-cleanup.ts",
+    "smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

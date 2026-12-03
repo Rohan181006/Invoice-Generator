@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.env
+.env.*
+!.env.example
+coverage
+test-results
+playwright-report
+blob-report
+*.tsbuildinfo
+CLEANUP_REPORT.md
+GO_LIVE_CHECKLIST.md

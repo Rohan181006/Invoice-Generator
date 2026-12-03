@@ -1,69 +1,124 @@
-# Invoice SaaS
+# Invoice Studio
 
-GST-compliant, multi-tenant invoice generator for Indian businesses.
+GST-compliant, multi-tenant or single-company invoice generator for Indian businesses built on Next.js 16 (App Router), strict TypeScript, MongoDB/Mongoose, Auth.js v5, Nodemailer, and Playwright Chromium PDF rendering.
 
-## Current status
+---
 
-All 7 phases complete: Next.js 16 App Router, strict TypeScript, MongoDB/Mongoose, Auth.js credentials auth with bcrypt, tenant-scoped data access, all core models, shared Zod schemas, signup, company-profile onboarding wizard and settings, GridFS logo/signature uploads with tenant-scoped download, recipients with saved particulars library (TanStack Query/Table), invoice drafts with a shared integer-safe GST engine, live totals, Indian amount-in-words, dynamic shipment/particular rows, saved-particular reuse, previous-invoice cloning, autosave, print-optimized A4 invoice view, Playwright PDF export, finalization with atomic financial-year numbering and snapshots, immutable finalized invoices, payments with derived status, cancellation with audit trail, invoice list filters, an admin audit dashboard, hardened JSON/file validation and security headers, and idempotent demo seeding.
+## 1. Local Setup
 
-Company assets are served from `/api/files/[fileId]` only after the file's `metadata.tenantId` matches the session tenant; responses use private caching and ETags.
+1. Copy `.env.example` to `.env` and fill in `MONGODB_URI`, `AUTH_SECRET` (`openssl rand -base64 32`), `AUTH_URL`, and optionally Google OAuth + SMTP settings.
+2. Install dependencies:
+   ```bash
+   npm install
+   npx playwright install chromium
+   ```
+3. Start MongoDB (local or Atlas) and create database indexes:
+   ```bash
+   npm run db:ensure-indexes
+   ```
+4. Run the development server:
+   ```bash
+   npm run dev
+   ```
+5. Optional local demo seed (`NODE_ENV !== 'production'`; default account `owner@demo.in` / `Demo@12345`):
+   ```bash
+   npm run seed
+   ```
 
-## Setup
+---
 
-1. Copy `.env.example` to `.env` and set `MONGODB_URI`, `AUTH_SECRET`, `AUTH_URL`, Google OAuth credentials, and SMTP settings.
-2. Install dependencies: `npm install`
-3. Install the Playwright Chromium browser once: `npx playwright install chromium`
-4. Start MongoDB (local or Atlas) and run `npm run dev`.
-5. Optional demo data: `npm run seed` (defaults: `owner@demo.in` / `Demo@12345`).
+## 2. Deployment Modes (`PUBLIC` vs `PRIVATE`)
 
-### Google OAuth Setup (Google Cloud Console)
+The application supports both deployment modes via `DEPLOYMENT_MODE`:
 
-1. Open [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services** → **OAuth consent screen**.
-2. Choose **External** (or **Internal** for Google Workspace orgs), fill in app name (`Invoice Studio`), support email, and developer contact email, and request only `openid`, `email`, and `profile` scopes.
-3. While the consent screen is in **Testing** mode, add every tester's Gmail address under **Test users**.
-4. Go to **Credentials** → **Create Credentials** → **OAuth client ID** → **Web application**.
-5. Add **Authorized JavaScript origins**:
-   - Local: `http://localhost:3000`
-   - Production: `https://your-domain.com`
-6. Add **Authorized redirect URIs**:
-   - Local: `http://localhost:3000/api/auth/callback/google`
-   - Production: `https://your-domain.com/api/auth/callback/google`
-7. Copy Client ID and Client Secret into `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` in `.env`, and set `AUTH_URL=http://localhost:3000` (or your production origin).
+- `DEPLOYMENT_MODE=PUBLIC` (default): Standard SaaS sign-up and Google OAuth provisioning; publishes `/legal`, `/terms`, `/privacy`, `/dpa`, `/subprocessors`, `/cookies`, `/security`. Before building a live `PUBLIC` launch release, replace every `[[...]]` placeholder in `legal.config.ts` (`npm run build` fails automatically if any remain unless `ALLOW_LEGAL_PLACEHOLDERS=1` is explicitly passed for pre-launch staging builds).
+- `DEPLOYMENT_MODE=PRIVATE`: Restricts credentials sign-up, credentials sign-in, and Google OAuth strictly to comma-separated addresses listed in `ALLOWED_EMAILS`, renders `"Internal use only"` in app and auth footers, and skips the public legal placeholder build check.
 
-### Email / SMTP Setup (Forgot Password Codes)
+---
 
-Verification codes and password-change confirmations are sent asynchronously via Nodemailer (`lib/email`).
+## 3. Environment Variables
 
-- **Development (Gmail SMTP):**
-  1. Enable **2-Step Verification** on your Google Account.
-  2. Create a 16-character **App Password** under Google Account → Security → App passwords (do **not** use your regular Gmail password).
-  3. Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=<your-gmail>`, `SMTP_PASS=<app-password>`, and `EMAIL_FROM="Invoice Studio <your-gmail>"`.
-  4. If SMTP env vars are omitted in non-production (`NODE_ENV !== 'production'`), verification emails are printed to the server console.
-- **Production recommendation:** Switch from Gmail SMTP to a dedicated transactional email provider such as **Resend**, **Amazon SES**, **Postmark**, or **SendGrid**—Gmail SMTP has strict daily sending caps and higher risk of spam filtering.
+All required environment variables are validated at server startup via Zod (`lib/env.ts`). Missing or placeholder values (e.g. `replace-with-a-random-32-byte-secret`) abort startup immediately.
 
-## Scripts
+| Variable | Required | Description |
+|---|---|---|
+| `DEPLOYMENT_MODE` | No (default `PUBLIC`) | `PUBLIC` or `PRIVATE`. |
+| `ALLOWED_EMAILS` | If `PRIVATE` | Comma-separated lowercase email allowlist for `PRIVATE` mode. |
+| `MAINTENANCE_MODE` | No (default `false`) | `true` serves HTTP `503` maintenance responses while leaving `/api/health` reachable. |
+| `MONGODB_URI` | Yes | MongoDB connection URI (`mongodb://` or `mongodb+srv://`). |
+| `AUTH_SECRET` | Yes | Min 16 chars (32 random bytes base64 recommended) for Auth.js JWT + PDF token HMAC. |
+| `AUTH_URL` | Prod recommended | Canonical origin (`https://invoices.yourdomain.com`). Enables `Secure` cookies on `https://`. |
+| `NEXT_PUBLIC_APP_URL` | No | Public app base URL for links inside export/reset emails. |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | If using Google login | Must both be set together. Redirect URI: `<AUTH_URL>/api/auth/callback/google`. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Prod recommended | Transactional email transport (if omitted in dev, emails log to stdout; throws in prod if triggered). |
+| `ALLOW_LEGAL_PLACEHOLDERS` | No | Set `1` only for pre-launch staging builds in `PUBLIC` mode. |
+| `NEXT_PUBLIC_ANALYTICS_ENABLED` | No | Set `true` only if an optional analytics provider is configured. |
+| `PERF_LOG`, `ANALYZE` | No | Diagnostic server-timing logs (`PERF_LOG=true`) or webpack/bundle analyzer (`ANALYZE=true`). |
 
-- `npm run dev` — development server
-- `npm run build` / `npm start` — production build and server
-- `npm run typecheck` — TypeScript strict check
-- `npm run lint` — ESLint
-- `npm test` — Vitest unit tests
+---
 
-## Tenant isolation model
+## 4. Transactional Email & DNS (SPF / DKIM / DMARC)
 
-- `Tenant` and `User` are the only collections without a `tenantId`.
-- Every other Mongoose schema gets `tenantId` through `applyTenantPlugin`, which adds the indexed, immutable field and blocks any query whose filter lacks `tenantId`.
-- All application reads/writes go through `lib/tenancy/scope.ts`, which stamps the session tenant id last so callers cannot override it.
-- GridFS files carry `metadata.tenantId`; download and delete verify it before opening a stream.
+Do **not** use personal Gmail SMTP in production (strict sending quotas and high spam probability). Use **Resend**, **Amazon SES**, **Postmark**, or **SendGrid** on your verified domain and publish:
 
-`AUTH_SECRET` must be set in every environment. Auth routes are rate limited and the signup route requires a same-origin request.
+1. **SPF (`TXT @`):** Include your ESP's SPF mechanism (e.g. `v=spf1 include:amazonses.com ~all`).
+2. **DKIM (`CNAME` / `TXT`):** Publish the 2048-bit selector records provided by your ESP.
+3. **DMARC (`TXT _dmarc`):** Start with `v=DMARC1; p=quarantine; rua=mailto:postmaster@yourdomain.com; pct=100` and move to `p=reject` once aligned.
 
-## Operations notes
+---
 
-- PDF export requires Chromium: `npx playwright install chromium` in every environment that serves `GET /api/invoices/[id]/pdf`. If it is missing, the route returns a clear `503` with the install command.
-- JSON API bodies are capped at 256 KB. Company logo/signature uploads are limited to 2 MB, checked against MIME type and file signatures, and stored in GridFS with `metadata.tenantId`.
-- Security headers (`nosniff`, `SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`, and production HSTS) are set in `next.config.ts`.
-- All mutations require same-origin requests. Finalization, payment recording, cancellation, file changes and audit-log access require `ADMIN` or `OWNER`; draft editing permits `STAFF`.
-- Audit events include signup, login, recipient/particular changes, company settings and file changes, draft creation, finalization, payments and cancellations. `ADMIN`/`OWNER` users can browse them at `/admin/audit`.
-- Invoice numbers use an atomic per-tenant, per-financial-year counter with a unique index. Retries after a duplicate-key race can leave harmless gaps; never reuse numbers.
-- `npm run seed` is idempotent by owner email. It creates a complete company profile, two recipients with saved particulars, one finalized invoice with a partial payment, and one draft invoice.
+## 5. Production Deployment (Docker Standalone + Playwright)
+
+```bash
+# 1. Build standalone image with Chromium + Playwright OS libs (runs as non-root user `nextjs`)
+docker build --build-arg DEPLOYMENT_MODE=PRIVATE -t invoice-studio:latest .
+
+# 2. Ensure MongoDB indexes exist
+npm run db:ensure-indexes
+
+# 3. Start container
+docker run -d --name invoice-studio -p 3000:3000 --env-file .env.production invoice-studio:latest
+```
+
+### Creating the First Production Admin / Owner
+- Ensure **no default accounts** exist (`scripts/seed.ts` refuses to run in `NODE_ENV=production`).
+- If `DEPLOYMENT_MODE=PRIVATE`, add the owner's email to `ALLOWED_EMAILS` first.
+- Open `/sign-up` (or sign in via Google OAuth), create the workspace owner account, and complete the 4-step Company Setup wizard (`/onboarding`).
+
+---
+
+## 6. Database Migration, Backup, Restore & GST Retention
+
+### Idempotent Cleanup Migration (Dry-Run First)
+```bash
+# Preview counts with zero mutations
+npm run migrate:cleanup -- --dry-run
+
+# After backing up, remove obsolete legacy consent fields
+npm run migrate:cleanup -- --apply
+```
+
+### Backup & Restore (`mongodump` / `mongorestore`)
+Take a compressed archive backup (captures all collections + GridFS `fs.files`/`fs.chunks`):
+```bash
+mongodump --uri="$MONGODB_URI" --archive="backup-$(date +%F).archive.gz" --gzip
+```
+Restore into a staging/recovery database and verify health + invoice counts:
+```bash
+mongorestore --uri="$MONGODB_URI" --archive="backup-YYYY-MM-DD.archive.gz" --gzip --drop
+npm run db:ensure-indexes
+```
+
+### Statutory GST Retention Note & Retention Job
+- **GST Record-Keeping (Section 36, CGST Act, 2017):** Registered Indian taxpayers must generally retain books of accounts, invoices, and credit/debit notes for at least **72 months** from the due date of furnishing the annual return for the relevant year.
+- **Self-Service Data Export & Retention Job:** Workspace owners can export full Tenant JSON + CSV bundles from `/settings/privacy`. Schedule `npm run retention:run` daily via cron to purge expired password-reset tokens, expired export archives (`24h` TTL), and scheduled deletion jobs (`30`-day grace default) **without** prematurely altering statutory invoice records unless an `OWNER` explicitly confirms workspace deletion.
+
+---
+
+## 7. Verification & Smoke Test
+
+- Run full verification suite: `npm run test:all`
+- Run post-deploy smoke test against staging/production URL:
+  ```bash
+  SMOKE_BASE_URL=https://invoices.yourdomain.com SMOKE_EMAIL=owner@co.in SMOKE_PASSWORD="..." npm run smoke
+  ```
