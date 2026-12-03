@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -356,25 +355,6 @@ function createControlServer({ smtp, identityState, mongoUri }) {
     start: () => new Promise((resolve) => server.listen(CTRL_PORT, "127.0.0.1", resolve)),
     close: () => new Promise((resolve) => server.close(resolve)),
   };
-}
-
-function syncStandaloneAssets() {
-  const standaloneDir = path.join(ROOT, ".next", "standalone");
-  const standaloneServer = path.join(standaloneDir, "server.js");
-  if (!fs.existsSync(standaloneServer)) {
-    return null;
-  }
-  const srcStatic = path.join(ROOT, ".next", "static");
-  const dstStatic = path.join(standaloneDir, ".next", "static");
-  if (fs.existsSync(srcStatic) && !fs.existsSync(dstStatic)) {
-    fs.cpSync(srcStatic, dstStatic, { recursive: true });
-  }
-  const srcPublic = path.join(ROOT, "public");
-  const dstPublic = path.join(standaloneDir, "public");
-  if (fs.existsSync(srcPublic) && !fs.existsSync(dstPublic)) {
-    fs.cpSync(srcPublic, dstPublic, { recursive: true });
-  }
-  return standaloneServer;
 }
 
 async function waitForHealth() {

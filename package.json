@@ -47,7 +47,6 @@
     "@next/bundle-analyzer": "^16.4.6",
     "@playwright/test": "^1.65.2",
     "@types/autocannon": "^7.12.7",
-    "@types/bcryptjs": "^2.4.6",
     "@types/node": "^24.0.0",
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.0.0",

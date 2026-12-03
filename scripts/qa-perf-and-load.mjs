@@ -11,23 +11,6 @@ const ROOT = process.cwd();
 const PORT = 3399;
 const BASE_URL = `http://localhost:${PORT}`;
 
-function syncStandaloneAssets() {
-  const standaloneDir = path.join(ROOT, ".next", "standalone");
-  const serverPath = path.join(standaloneDir, "server.js");
-  if (!fs.existsSync(serverPath)) return null;
-  const srcStatic = path.join(ROOT, ".next", "static");
-  const dstStatic = path.join(standaloneDir, ".next", "static");
-  if (fs.existsSync(srcStatic) && !fs.existsSync(dstStatic)) {
-    fs.cpSync(srcStatic, dstStatic, { recursive: true });
-  }
-  const srcPublic = path.join(ROOT, "public");
-  const dstPublic = path.join(standaloneDir, "public");
-  if (fs.existsSync(srcPublic) && !fs.existsSync(dstPublic)) {
-    fs.cpSync(srcPublic, dstPublic, { recursive: true });
-  }
-  return serverPath;
-}
-
 async function waitForHealth() {
   for (let i = 0; i < 60; i += 1) {
     try {

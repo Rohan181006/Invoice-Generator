@@ -408,7 +408,6 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
   test("negative UI paths: validation errors, duplicate invoice number, double-click prevention, offline autosave recovery, session expiry", async ({
     page,
-    context,
   }) => {
     const tag = nextTag("neg");
     await signInSeededUserViaUi(page, {
@@ -446,7 +445,6 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       phone: "",
     });
     expect(recRes.status).toBe(201);
-    const { recipient } = recRes.json;
 
     // Double-click Send Invoice must create only 1 invoice
     await page.goto("/invoices/new");
