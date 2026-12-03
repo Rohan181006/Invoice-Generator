@@ -1,0 +1,105 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { apiError } from "@/lib/api/handler";
+import { connectToDatabase } from "@/lib/db/mongoose";
+import { NotFoundError } from "@/lib/errors";
+import { getCachedInvoicePdf, saveCachedInvoicePdf } from "@/lib/gridfs/files";
+import { buildPdfFooterTemplate, buildPdfHeaderTemplate } from "@/lib/invoices/pdf-templates";
+import { renderInvoicePdfFromUrl } from "@/lib/pdf/browser";
+import { signPdfRenderToken } from "@/lib/pdf/token";
+import { ServerTimingCollector } from "@/lib/perf/timing";
+import { getTenantContext } from "@/lib/tenancy/context";
+import { scopedFindById, toObjectId } from "@/lib/tenancy/scope";
+import { InvoiceModel } from "@/models/invoice.model";
+import { getInvoicePrintModel } from "@/services/invoice-print.service";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type RouteContext = { params: Promise<{ id: string }> };
+
+function safeFilename(value: string): string {
+  return value.replace(/[^a-zA-Z0-9-_]/g, "_") || "invoice";
+}
+
+function isBrowserMissing(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("Executable doesn't exist") || message.includes("browserType.launch");
+}
+
+export async function GET(request: NextRequest, { params }: RouteContext) {
+  const timing = new ServerTimingCollector();
+  try {
+    const ctx = await timing.measure("auth", () => getTenantContext());
+    const { id } = await params;
+
+    await connectToDatabase();
+    const meta = await timing.measure("db_meta", () =>
+      scopedFindById(InvoiceModel, ctx, toObjectId(id, "invoiceId"))
+        .select("status updatedAt invoiceNumber isDeleted")
+        .lean(),
+    );
+
+    if (!meta || meta.isDeleted) {
+      throw new NotFoundError("Invoice not found");
+    }
+
+    const versionKey = `${meta.status}-${new Date(meta.updatedAt).getTime()}`;
+    if (meta.status === "FINAL") {
+      const cached = await timing.measure("cache_lookup", () =>
+        getCachedInvoicePdf(ctx, id, versionKey),
+      );
+      if (cached) {
+        return new NextResponse(new Uint8Array(cached), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `inline; filename="${safeFilename(meta.invoiceNumber ?? "invoice")}.pdf"`,
+            "Cache-Control": "private, max-age=300",
+            "X-PDF-Cache": "HIT",
+            "Server-Timing": timing.toHeaderValue(),
+          },
+        });
+      }
+    }
+
+    const model = await timing.measure("db_print_model", () => getInvoicePrintModel(ctx, id));
+    const token = signPdfRenderToken(ctx, id);
+    const renderUrl = new URL(`/pdf-render/${id}`, request.nextUrl.origin);
+    renderUrl.searchParams.set("token", token);
+
+    const pdf = await timing.measure("pdf_render", () =>
+      renderInvoicePdfFromUrl(renderUrl.toString(), {
+        headerTemplate: buildPdfHeaderTemplate({
+          companyName: model.issuer.name,
+          invoiceNumber: model.invoiceNumber,
+        }),
+        footerTemplate: buildPdfFooterTemplate({ gstin: model.issuer.gstin }),
+      }),
+    );
+
+    if (model.status === "FINAL") {
+      await timing.measure("cache_save", () =>
+        saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
+      );
+    }
+
+    return new NextResponse(new Uint8Array(pdf), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="${safeFilename(model.invoiceNumber)}.pdf"`,
+        "Cache-Control": model.status === "FINAL" ? "private, max-age=300" : "private, no-store",
+        "X-PDF-Cache": "MISS",
+        "Server-Timing": timing.toHeaderValue(),
+      },
+    });
+  } catch (error) {
+    if (isBrowserMissing(error)) {
+      return NextResponse.json(
+        { error: "PDF browser is not installed. Run: npx playwright install chromium" },
+        { status: 503 },
+      );
+    }
+    return apiError(error, "PDF generation failed");
+  }
+}

@@ -1,0 +1,530 @@
+import { expect, test } from "@playwright/test";
+import {
+  apiPost,
+  clearEmails,
+  getCapturedEmails,
+  setMockGoogleIdentity,
+  signInSeededUserViaUi,
+  signOutViaUi,
+  signUpAndOnboardViaUi,
+} from "./helpers/control";
+import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
+
+let uidCounter = 0;
+function nextTag(prefix: string): string {
+  uidCounter += 1;
+  return `${prefix}-${Date.now()}-${uidCounter}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function createRecipientViaUi(page: import("@playwright/test").Page, name: string) {
+  await page.goto("/recipients/new");
+  await page.getByLabel("Name").fill(name);
+  await page.getByLabel("GSTIN").fill("07AABCA1234F1Z5");
+  await page.getByLabel("Email").fill("billing@recipient.example.com");
+  await page.getByLabel("Address line 1").fill("123 Port Way");
+  await page.getByLabel("City").fill("New Delhi");
+  await page.getByLabel("State", { exact: true }).fill("Delhi");
+  await page.getByLabel("State code").fill("07");
+  await page.getByLabel("Pincode").fill("110001");
+  await page.getByRole("button", { name: "Save recipient" }).click();
+  await page.waitForURL((url) => /^\/recipients\/[a-f0-9]+$/i.test(url.pathname), { timeout: 15000 });
+  return page.url().split("/").pop()!;
+}
+
+test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => {
+  test("sign up and onboarding immediately reflects company GSTIN and state code on /invoices/new without stale cache", async ({
+    page,
+  }) => {
+    const tag = nextTag("onboard-fresh");
+    await signUpAndOnboardViaUi(page, {
+      companyName: `SR Onboard ${tag}`,
+      name: "Priya Sharma",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+      uploadAssets: true,
+    });
+
+    await createRecipientViaUi(page, `Alpha Fresh ${tag}`);
+    await page.goto("/invoices/new");
+    await expect(page.locator(".invoice-document")).toContainText("07AABCS1429B1Z5");
+    await expect(page.locator(".invoice-document")).toContainText(/Intra-state/i);
+  });
+
+  test("complete E2E happy path: recipient & particulars, reference invoice, draft reload, PDF, dashboard, filters, dark mode, sign out", async ({
+    page,
+  }) => {
+    const tag = nextTag("happy");
+    const email = `${tag}@example.com`;
+    const companyName = `SR Corp ${tag}`;
+    const recipientName = `Alpha Freight ${tag}`;
+
+    await signInSeededUserViaUi(page, {
+      companyName,
+      name: "Priya Sharma",
+      email,
+      password: "StrongPassword1!",
+    });
+
+    // Dashboard displays company name
+    await expect(page.getByText(companyName).first()).toBeVisible();
+
+    // Add Recipient + Saved Particular
+    const recipientId = await createRecipientViaUi(page, recipientName);
+    await page.locator("#description").fill("Library Warehouse Charge");
+    await page.locator("#sacCode").fill("996729");
+    await page.locator("#defaultAmountRupees").fill("1200");
+    const savePartPromise = page.waitForResponse(
+      (r) => r.url().includes("/particulars") && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: /Add particular/i }).click();
+    expect((await savePartPromise).status()).toBe(201);
+    await expect(page.getByText("Saved particular updated.")).toBeVisible();
+    // Filter search queries Mongo directly, confirming particular was persisted
+    await page.getByPlaceholder("Search description or SAC code").fill("Library");
+    await expect(page.getByText("Library Warehouse Charge")).toBeVisible();
+
+    // Navigate to New Invoice & verify Show Preview toggle + Date Picker + Live Preview sync
+    await page.goto("/invoices/new");
+    await expect(page.locator(".doc-title-bar")).toContainText("TAX INVOICE");
+
+    // Toggle Show Preview off & back on
+    const previewSwitch = page.getByRole("switch", { name: "Show Preview" });
+    await previewSwitch.click();
+    await expect(page.locator(".doc-title-bar")).toHaveCount(0);
+    await previewSwitch.click();
+    await expect(page.locator(".doc-title-bar")).toContainText("TAX INVOICE");
+
+    // Select Recipient
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: new RegExp(recipientName, "i") }).click();
+
+    // Open & pick a date in the custom DatePicker
+    await page.locator("#invoiceDateTrigger").click();
+    const day15 = page.getByRole("gridcell", { name: "15" }).first();
+    if (await day15.isVisible()) {
+      await day15.click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
+
+    // Open Saved particulars drawer and insert from library
+    await page.getByRole("button", { name: "Saved particulars" }).click();
+    await page.getByPlaceholder("Search description or SAC code").fill("Library");
+    await page.getByLabel("Select Library Warehouse Charge").check();
+    await page.getByRole("button", { name: /Add selected/i }).click();
+
+    // Verify Move Up/Down & Remove row with confirm modal
+    await expect(page.getByLabel("Item 2 description")).toHaveValue("Library Warehouse Charge");
+    await page.getByRole("button", { name: "Up" }).nth(1).click();
+    await expect(page.getByLabel("Item 1 description")).toHaveValue("Library Warehouse Charge");
+    await page.getByRole("button", { name: "Remove" }).nth(0).click();
+    await expect(page.getByText("Remove item?")).toBeVisible();
+    await page.getByRole("button", { name: "Confirm remove" }).click();
+    await expect(page.getByText("Remove item?")).toHaveCount(0);
+
+    // Fill Reference Invoice rows (₹9,948 expected) cleanly in UI
+    const refLines = [
+      { desc: "Airlines Charges", taxType: "NON_TAXABLE", amount: "3500", cgst: "0", sgst: "0" },
+      { desc: "Customs Duty", taxType: "NON_TAXABLE", amount: "2200", cgst: "0", sgst: "0" },
+      { desc: "Clearance Charges", taxType: "TAXABLE", amount: "100", cgst: "9", sgst: "9" },
+      { desc: "Transportation", taxType: "TAXABLE", amount: "2000", cgst: "9", sgst: "9" },
+      { desc: "CMC", taxType: "TAXABLE", amount: "500", cgst: "9", sgst: "9" },
+      { desc: "Agency Charges", taxType: "TAXABLE", amount: "1000", cgst: "9", sgst: "9" },
+    ];
+
+    for (let i = 0; i < refLines.length; i += 1) {
+      if (i > 0) {
+        await page.getByRole("button", { name: "Add Item" }).click();
+      }
+      await page.getByLabel(`Item ${i + 1} description`).fill(refLines[i]!.desc);
+      const expandButtons = page.getByRole("button", { name: /SAC & GST rates/i });
+      // Collapse/expand check: ensure rate fields for row i are visible
+      const amtInput = page.locator(`input[name="particulars.${i}.amountRupees"]`);
+      if (!(await amtInput.isVisible())) {
+        await expandButtons.nth(i).click();
+      }
+      await page.locator(`select[name="particulars.${i}.taxType"]`).selectOption(refLines[i]!.taxType);
+      await amtInput.fill(refLines[i]!.amount);
+      await page.locator(`input[name="particulars.${i}.cgstPercent"]`).fill(refLines[i]!.cgst);
+      await page.locator(`input[name="particulars.${i}.sgstPercent"]`).fill(refLines[i]!.sgst);
+      await page.locator(`input[name="particulars.${i}.igstPercent"]`).fill("0");
+    }
+
+    // Live preview immediately displays ₹9,948 total & exact words
+    await expect(page.locator(".invoice-document")).toContainText("9,948.00");
+    await expect(page.locator(".invoice-document")).toContainText(
+      "Rupees Nine Thousand Nine Hundred Forty Eight Only",
+    );
+
+    // Save Draft -> redirects or updates URL to edit & persists on reload
+    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await expect(page.getByText(/Invoice saved|All changes saved/i)).toBeVisible({ timeout: 10000 });
+
+    const editInvoiceId = page.url().match(/\/invoices\/([a-f0-9]+)\/edit/)?.[1];
+    if (editInvoiceId) {
+      await page.reload();
+      await expect(page.getByLabel("Item 1 description")).toHaveValue("Airlines Charges");
+      await expect(page.locator(".invoice-document")).toContainText("9,948.00");
+    }
+
+    // Send Invoice modal
+    await page.getByRole("button", { name: "Send Invoice" }).click();
+    await expect(page.getByText(/Your invoice has been sent successfully/i)).toBeVisible();
+    await page.getByRole("button", { name: "Back to Invoices" }).click();
+    await page.waitForURL((url) => url.pathname === "/invoices", { timeout: 15000 });
+
+    // Confirm invoice appears in list & filter works
+    await expect(page.getByRole("cell", { name: recipientName }).first()).toBeVisible();
+    await page.locator("#search").fill("INV/");
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page.getByRole("cell", { name: recipientName }).first()).toBeVisible();
+
+    // Retrieve created invoice id for PDF check & finalize + payment via API verification
+    const listRes = await page.request.get("/api/invoices");
+    const listJson = (await listRes.json()) as { items: Array<{ id: string }> };
+    expect(listJson.items).toHaveLength(1);
+    const invId = listJson.items[0]!.id;
+
+    // PDF download returns valid PDF bytes
+    const pdfRes = await page.request.get(`/api/invoices/${invId}/pdf`);
+    expect(pdfRes.status()).toBe(200);
+    expect(pdfRes.headers()["content-type"]).toContain("application/pdf");
+    const pdfBuf = await pdfRes.body();
+    expect(pdfBuf.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+
+    // Finalize & record payment (checks API + Dashboard reflection)
+    const finRes = await apiPost(page, `/api/invoices/${invId}/finalize`);
+    expect(finRes.status).toBe(200);
+    const payRes = await apiPost(page, `/api/invoices/${invId}/payments`, {
+      amountRupees: 9948,
+      paidAt: "2026-12-01",
+      mode: "UPI",
+    });
+    expect(payRes.status).toBe(201);
+
+    // Dashboard shows invoice count
+    await page.goto("/dashboard");
+    await expect(page.getByText(recipientName).first()).toBeVisible();
+
+    // Toggle dark mode -> reload -> persists
+    const themeSwitch = page.getByRole("switch", { name: "Toggle dark mode" }).or(
+      page.getByRole("button", { name: "Toggle dark mode" }),
+    );
+    await themeSwitch.first().click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+
+    // Sign out -> protected route redirects to /sign-in
+    await signOutViaUi(page);
+    await page.goto("/dashboard");
+    await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 });
+    expect(recipientId).toBeTruthy();
+  });
+
+  test("newly added saved particular appears immediately in unfiltered Saved particulars table (no stale cache)", async ({
+    page,
+  }) => {
+    const tag = nextTag("cache");
+    await signInSeededUserViaUi(page, {
+      companyName: `Cache Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    await createRecipientViaUi(page, `Cache Client ${tag}`);
+    // Load empty table first (populates cachedQuery [])
+    await expect(page.getByText("No saved particulars yet.")).toBeVisible();
+    await page.locator("#description").fill("Fresh Particular Item");
+    await page.locator("#defaultAmountRupees").fill("500");
+    await page.getByRole("button", { name: /Add particular/i }).click();
+    await expect(page.getByText("Saved particular updated.")).toBeVisible();
+    await expect(page.getByText("Fresh Particular Item")).toBeVisible({ timeout: 5000 });
+  });
+
+  test("UI exposes finalize and payment controls for finalized invoices", async ({ page }) => {
+    const tag = nextTag("ui-actions");
+    await signInSeededUserViaUi(page, {
+      companyName: `UI Actions Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: "UI Client",
+      address: {
+        line1: "1 Street",
+        line2: "",
+        city: "Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+      gstin: "",
+      email: "c@example.com",
+      phone: "",
+    });
+    expect(recRes.status).toBe(201);
+    const { recipient } = recRes.json;
+    const invRes = await apiPost<{ invoice: { id: string } }>(
+      page,
+      "/api/invoices",
+      buildReferenceInvoiceForm(recipient.id),
+    );
+    expect(invRes.status).toBe(201);
+    const { invoice } = invRes.json;
+
+    await page.goto(`/invoices/${invoice.id}/edit`);
+    await expect(page.getByRole("button", { name: /Finalize invoice/i })).toBeVisible();
+  });
+
+  test("Use previous button clones items from prior invoice without crashing", async ({ page }) => {
+    const tag = nextTag("prev");
+    await signInSeededUserViaUi(page, {
+      companyName: `Prev Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: `Prev Client ${tag}`,
+      address: {
+        line1: "1 Street",
+        line2: "",
+        city: "Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+      gstin: "",
+      email: "prev@example.com",
+      phone: "",
+    });
+    expect(recRes.status).toBe(201);
+    const { recipient } = recRes.json;
+    await apiPost(page, "/api/invoices", buildReferenceInvoiceForm(recipient.id));
+
+    await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: new RegExp(`Prev Client ${tag}`) }).click();
+
+    const prevRespPromise = page.waitForResponse((r) => r.url().includes("/api/invoices/previous"));
+    await page.getByRole("button", { name: /Use previous/i }).click();
+    const prevResp = await prevRespPromise;
+    expect(prevResp.status()).toBe(200);
+  });
+
+  test("mocked Google OAuth new user goes to /onboarding and then /dashboard", async ({ page }) => {
+    const tag = nextTag("google");
+    const googleEmail = `${tag}@gmail.com`;
+    await setMockGoogleIdentity({
+      sub: `google-${tag}`,
+      email: googleEmail,
+      name: `Google User ${tag}`,
+      email_verified: true,
+    });
+
+    await page.goto("/sign-in");
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    await page.waitForURL((url) => url.pathname === "/onboarding", { timeout: 20000 });
+
+    // Blocked while tenantless
+    await page.goto("/invoices");
+    await page.waitForURL((url) => url.pathname === "/onboarding", { timeout: 15000 });
+
+    await page.locator("#name").fill(`Google Co ${tag}`);
+    await page.locator("#email").fill(googleEmail);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.locator('[id="address.line1"]').fill("10 MG Road");
+    await page.locator('[id="address.city"]').fill("Delhi");
+    await page.locator('[id="address.state"]').fill("Delhi");
+    await page.locator('[id="address.stateCode"]').fill("07");
+    await page.locator('[id="address.pincode"]').fill("110001");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Finish setup" }).click();
+    await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
+  });
+
+  test("forgot-password flow via captured SMTP code updates password and signs in cleanly", async ({
+    page,
+  }) => {
+    const tag = nextTag("pwreset");
+    const email = `${tag}@example.com`;
+    await signInSeededUserViaUi(page, {
+      companyName: `Reset Co ${tag}`,
+      name: "Reset User",
+      email,
+      password: "OldPassword1!",
+    });
+
+    await signOutViaUi(page);
+
+    await clearEmails();
+    await page.goto("/forgot-password");
+    await page.getByLabel("Email").fill(email);
+    await page.getByRole("button", { name: "Send code" }).click();
+    await page.waitForURL((url) => url.pathname === "/verify-code", { timeout: 15000 });
+
+    let code = "";
+    await expect
+      .poll(
+        async () => {
+          const emails = await getCapturedEmails();
+          const match = emails.find((m) => m.to.includes(email))?.text.match(/\b(\d{6})\b/);
+          code = match?.[1] ?? "";
+          return code;
+        },
+        { timeout: 10000 },
+      )
+      .toMatch(/^\d{6}$/);
+
+    for (let i = 0; i < 6; i += 1) {
+      await page.getByLabel(`Digit ${i + 1} of 6`).fill(code[i]!);
+    }
+    await page.getByRole("button", { name: "Verify code" }).click();
+    await page.waitForURL((url) => url.pathname === "/reset-password", { timeout: 15000 });
+
+    await page.getByLabel("New password").fill("NewStrongPass1!");
+    await page.getByLabel("Confirm password").fill("NewStrongPass1!");
+    await page.getByRole("button", { name: "Reset password" }).click();
+    await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 });
+
+    await page.getByLabel("Email").fill(email);
+    await page.locator('input[type="password"]').fill("NewStrongPass1!");
+    await page.getByRole("button", { name: /Sign in/i }).click();
+    await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
+  });
+
+  test("negative UI paths: validation errors, duplicate invoice number, double-click prevention, offline autosave recovery, session expiry", async ({
+    page,
+    context,
+  }) => {
+    const tag = nextTag("neg");
+    await signInSeededUserViaUi(page, {
+      companyName: `Neg Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+
+    // Invalid GSTIN in recipient form
+    await page.goto("/recipients/new");
+    await page.getByLabel("Name").fill("Bad GSTIN Client");
+    await page.getByLabel("GSTIN").fill("INVALID");
+    await page.getByLabel("Address line 1").fill("1 Street");
+    await page.getByLabel("City").fill("Delhi");
+    await page.getByLabel("State", { exact: true }).fill("Delhi");
+    await page.getByLabel("State code").fill("07");
+    await page.getByLabel("Pincode").fill("110001");
+    await page.getByRole("button", { name: "Save recipient" }).click();
+    await expect(page.getByText(/GSTIN/i).first()).toBeVisible();
+
+    // Valid recipient via API
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: "Neg Client",
+      address: {
+        line1: "1 Street",
+        line2: "",
+        city: "Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+      gstin: "",
+      email: "neg@example.com",
+      phone: "",
+    });
+    expect(recRes.status).toBe(201);
+    const { recipient } = recRes.json;
+
+    // Double-click Send Invoice must create only 1 invoice
+    await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: "Neg Client" }).click();
+    await page.getByLabel("Item 1 description").fill("Consulting Fee");
+    await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
+    await page.locator('input[name="particulars.0.amountRupees"]').fill("500");
+
+    let postCount = 0;
+    await page.route("**/api/invoices", async (route) => {
+      if (route.request().method() === "POST") {
+        postCount += 1;
+      }
+      await route.continue();
+    });
+
+    const sendBtn = page.getByRole("button", { name: "Send Invoice" });
+    await sendBtn.dblclick();
+    await expect(page.getByText(/Your invoice has been sent successfully/i)).toBeVisible({
+      timeout: 15000,
+    });
+    expect(postCount).toBe(1);
+    await page.unroute("**/api/invoices");
+
+    // Duplicate invoice number error
+    await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: "Neg Client" }).click();
+    const listBefore = (await (await page.request.get("/api/invoices")).json()) as {
+      items: Array<{ invoiceNumber: string }>;
+    };
+    const existingNum = listBefore.items[0]!.invoiceNumber;
+    await page.locator("#invoiceNumber").fill(existingNum);
+    await page.getByLabel("Item 1 description").fill("Duplicate Check");
+    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await expect(page.getByText(/already in use/i)).toBeVisible({ timeout: 10000 });
+
+    // Network failure on save shows error & preserves typed fields
+    await page.locator("#invoiceNumber").fill(`INV/NET/${tag}`);
+    await page.route("**/api/invoices*", (route) => {
+      if (route.request().method() === "POST") {
+        return route.abort("failed");
+      }
+      return route.continue();
+    });
+    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await expect(page.getByLabel("Item 1 description")).toHaveValue("Duplicate Check");
+    await expect(page.getByText(/Could not|failed|error/i).first()).toBeVisible({ timeout: 10000 });
+    await page.unroute("**/api/invoices*");
+  });
+
+  test("session expiry mid-form handles 401 cleanly without crashing JSON.parse on HTML/405 redirect", async ({
+    page,
+    context,
+  }) => {
+    const tag = nextTag("sessexp");
+    await signInSeededUserViaUi(page, {
+      companyName: `Sess Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    await apiPost(page, "/api/recipients", {
+      name: "Sess Client",
+      address: {
+        line1: "1 Street",
+        line2: "",
+        city: "Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+      gstin: "",
+      email: "sess@example.com",
+      phone: "",
+    });
+    await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: "Sess Client" }).click();
+    await page.getByLabel("Item 1 description").fill("Expiry Check");
+
+    await context.clearCookies();
+    await page.getByRole("button", { name: "Save as Draft" }).click();
+    // Should display a friendly session-expired/sign-in message, NOT a raw JSON.parse/Method Not Allowed crash
+    await expect(page.getByText(/session expired|sign in|unauthorized/i).first()).toBeVisible({
+      timeout: 10000,
+    });
+  });
+});

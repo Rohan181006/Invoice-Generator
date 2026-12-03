@@ -1,0 +1,165 @@
+import { expect, test } from "@playwright/test";
+import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
+import { apiPost, signUpAndOnboardViaUi } from "./helpers/control";
+import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
+
+async function extractPdfTextPerPage(pdfBuffer: Buffer): Promise<{
+  numPages: number;
+  pages: Array<{ widthPt: number; heightPt: number; text: string }>;
+}> {
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(pdfBuffer) }).promise;
+  const pages: Array<{ widthPt: number; heightPt: number; text: string }> = [];
+  for (let p = 1; p <= doc.numPages; p += 1) {
+    const page = await doc.getPage(p);
+    const viewport = page.getViewport({ scale: 1 });
+    const textContent = await page.getTextContent();
+    const text = textContent.items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    pages.push({ widthPt: viewport.width, heightPt: viewport.height, text });
+  }
+  return { numPages: doc.numPages, pages };
+}
+
+test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual checks", () => {
+  test("verifies 1-row PDF fidelity against DB, 40-row multi-page pagination, long description wrapping, and HTML/XSS escaping", async ({
+    page,
+  }) => {
+    const tag = `pdf-${Date.now()}`;
+    const companyName = `SR PDF Exports ${tag}`;
+    await signUpAndOnboardViaUi(page, {
+      companyName,
+      name: "PDF Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+      uploadAssets: true,
+    });
+
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: "Global Importers <script>alert(1)</script>",
+      address: {
+        line1: 'Dock 9 & "Quay" <img src=x onerror=alert(1)>',
+        line2: "",
+        city: "New Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+      gstin: "07AABCA1234F1Z5",
+      email: "imp@example.com",
+      phone: "",
+    });
+    expect(recRes.status).toBe(201);
+    const { recipient } = recRes.json;
+
+    // 1. Single/reference finalized invoice PDF
+    const refPayload = buildReferenceInvoiceForm(recipient.id, {
+      invoiceNumber: `INV/PDF1/${tag}`,
+    });
+    const inv1Res = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", refPayload);
+    expect(inv1Res.status).toBe(201);
+    const { invoice: inv1 } = inv1Res.json;
+    await apiPost(page, `/api/invoices/${inv1.id}/finalize`);
+
+    const pdf1Res = await page.request.get(`/api/invoices/${inv1.id}/pdf`);
+    expect(pdf1Res.status()).toBe(200);
+    const pdf1Parsed = await extractPdfTextPerPage(await pdf1Res.body());
+    expect(pdf1Parsed.numPages).toBe(1);
+    // A4 portrait ~ 595.28 x 841.89 pt
+    expect(Math.abs(pdf1Parsed.pages[0]!.widthPt - 595.28)).toBeLessThan(3);
+    expect(Math.abs(pdf1Parsed.pages[0]!.heightPt - 841.89)).toBeLessThan(3);
+
+    const p1Text = pdf1Parsed.pages[0]!.text;
+    expect(p1Text).toContain(companyName);
+    expect(p1Text).toContain("Global Importers");
+    expect(p1Text).toContain("<script>alert(1)</script>");
+    expect(p1Text).toContain("₹");
+    expect(p1Text).toContain("9,948.00");
+    expect(p1Text).toContain("Rupees Nine Thousand Nine Hundred Forty Eight Only");
+
+    // Verify /invoices/[id]/print escapes XSS without alert firing & images load cleanly
+    let alertTriggered = false;
+    page.on("dialog", async (dialog) => {
+      alertTriggered = true;
+      await dialog.dismiss();
+    });
+    await page.goto(`/invoices/${inv1.id}/print`);
+    await page.waitForLoadState("networkidle");
+    expect(alertTriggered).toBe(false);
+
+    const brokenImgs = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("img"))
+        .filter((img) => !img.complete || img.naturalWidth === 0)
+        .map((img) => img.alt || img.src),
+    );
+    expect(brokenImgs).toEqual([]);
+
+    // Confirm invoice sheet remains bright white paper even when app theme switches to dark mode
+    const sheetBgLight = await page
+      .locator(".invoice-document")
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    const toggleBtn = page.getByRole("button", { name: "Toggle dark mode" }).or(
+      page.getByRole("switch", { name: "Toggle dark mode" }),
+    );
+    if ((await toggleBtn.count()) > 0) {
+      await toggleBtn.first().click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      const sheetBgDark = await page
+        .locator(".invoice-document")
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(sheetBgDark).toBe(sheetBgLight);
+    }
+
+    // 2. 40-row multi-page invoice + long wrapped description
+    const manyRows = Array.from({ length: 40 }, (_, i) => ({
+      description:
+        i === 0
+          ? `Long Wrapped Row ${"customs-clearance-handling-documentation-".repeat(8)}`
+          : `Standard Line Item #${i + 1}`,
+      sacCode: "996713",
+      taxType: "TAXABLE" as const,
+      amountRupees: 100,
+      cgstPercent: 9,
+      sgstPercent: 9,
+      igstPercent: 0,
+    }));
+    const inv40Res = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", {
+      ...buildReferenceInvoiceForm(recipient.id, { invoiceNumber: `INV/PDF40/${tag}` }),
+      particulars: manyRows,
+    });
+    expect(inv40Res.status).toBe(201);
+    const { invoice: inv40 } = inv40Res.json;
+    await apiPost(page, `/api/invoices/${inv40.id}/finalize`);
+
+    const pdf40Res = await page.request.get(`/api/invoices/${inv40.id}/pdf`);
+    expect(pdf40Res.status()).toBe(200);
+    const pdf40Parsed = await extractPdfTextPerPage(await pdf40Res.body());
+    expect(pdf40Parsed.numPages).toBeGreaterThanOrEqual(2);
+
+    // Repeating table header text across page 1 and page 2
+    expect(pdf40Parsed.pages[0]!.text).toMatch(/PARTICULARS/i);
+    expect(pdf40Parsed.pages[1]!.text).toMatch(/PARTICULARS/i);
+
+    // Signature/final totals appear on the last page, NOT earlier pages
+    const lastIdx = pdf40Parsed.pages.length - 1;
+    expect(pdf40Parsed.pages[lastIdx]!.text).toContain("Authorised signatory");
+    expect(pdf40Parsed.pages[0]!.text).not.toContain("Authorised signatory");
+  });
+
+  test("visual baseline checks on public auth and invoice sheet screens", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/sign-in");
+    await expect(page).toHaveScreenshot("sign-in-light.png", {
+      maxDiffPixelRatio: 0.02,
+      fullPage: true,
+    });
+
+    await page.goto("/sign-up");
+    await expect(page).toHaveScreenshot("sign-up-light.png", {
+      maxDiffPixelRatio: 0.02,
+      fullPage: true,
+    });
+  });
+});

@@ -1,0 +1,403 @@
+import Image from "next/image";
+import { memo, type CSSProperties } from "react";
+import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
+import { bpsToPercent, formatINR } from "@/lib/gst/money";
+import type { IAddress } from "@/models/tenant.model";
+import type { InvoicePrintModel } from "@/services/invoice-print.service";
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function formatDisplayDate(isoDate: string): string {
+  const parts = isoDate.slice(0, 10).split("-");
+  if (parts.length !== 3) {
+    return isoDate;
+  }
+  const year = parts[0];
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  const month = SHORT_MONTHS[monthIdx];
+  if (!month || !Number.isFinite(day)) {
+    return isoDate;
+  }
+  return `${day} ${month} ${year}`;
+}
+
+function companyInitials(name: string): string {
+  const [firstWord, secondWord] = name.trim().split(/\s+/).filter(Boolean);
+  if (!firstWord) {
+    return "IN";
+  }
+  if (!secondWord) {
+    return firstWord.slice(0, 2).toUpperCase();
+  }
+  return `${firstWord[0] ?? ""}${secondWord[0] ?? ""}`.toUpperCase();
+}
+
+function CompactAddress({ address }: { address: IAddress }) {
+  const street = [address.line1, address.line2].filter(Boolean).join(", ");
+  const cityState = [address.city, [address.state, address.pincode].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
+  const stateLine = [cityState, address.stateCode ? `State code ${address.stateCode}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <>
+      {street && <div>{street}</div>}
+      {stateLine && <div>{stateLine}</div>}
+    </>
+  );
+}
+
+function gstRateShort(model: InvoicePrintModel, index: number): string {
+  const line = model.particulars[index];
+  if (!line) {
+    return "—";
+  }
+  if (line.igstRate > 0 && model.gstType === "INTER_STATE") {
+    return `${bpsToPercent(line.igstRate)}%`;
+  }
+  if (line.cgstRate > 0 || line.sgstRate > 0) {
+    return `${bpsToPercent(line.cgstRate)}% + ${bpsToPercent(line.sgstRate)}%`;
+  }
+  return "—";
+}
+
+function uniformRateSuffix(rates: number[]): string {
+  const positive = rates.filter((rate) => rate > 0);
+  const [first] = positive;
+  if (first === undefined) {
+    return "";
+  }
+  return positive.every((rate) => rate === first) ? ` ${bpsToPercent(first)}%` : "";
+}
+
+function tenantFileSrc(fileId: string, fileToken?: string): string {
+  return fileToken
+    ? `/api/files/${fileId}?pdfToken=${encodeURIComponent(fileToken)}`
+    : `/api/files/${fileId}`;
+}
+
+export const InvoiceDocument = memo(function InvoiceDocument({
+  model,
+  preview = false,
+  fileToken,
+}: {
+  model: InvoicePrintModel;
+  preview?: boolean;
+  fileToken?: string;
+}) {
+  const customAccent =
+    model.accentColor?.toUpperCase() !== DEFAULT_ACCENT_COLOR.toUpperCase()
+      ? ({ "--invoice-accent": model.accentColor } as CSSProperties)
+      : undefined;
+
+  const taxableLines = model.particulars.filter((line) => line.taxableAmount > 0);
+  const cgstLabel = `CGST${uniformRateSuffix(taxableLines.map((line) => line.cgstRate))}`;
+  const sgstLabel = `SGST${uniformRateSuffix(taxableLines.map((line) => line.sgstRate))}`;
+  const igstLabel = `IGST${uniformRateSuffix(taxableLines.map((line) => line.igstRate))}`;
+
+  return (
+    <article
+      className={
+        preview
+          ? "invoice-theme-lock invoice-document invoice-preview"
+          : "invoice-theme-lock invoice-document"
+      }
+      style={customAccent}
+    >
+      {/* Top header */}
+      <div className="doc-topline">
+        <div className="flex items-start gap-3">
+          {model.issuer.logoFileId ? (
+            <Image
+              src={tenantFileSrc(model.issuer.logoFileId, fileToken)}
+              alt="Company logo"
+              width={48}
+              height={48}
+              className="rounded-lg object-contain"
+              unoptimized
+            />
+          ) : (
+            <div className="doc-monogram" aria-hidden="true">
+              {companyInitials(model.issuer.name)}
+            </div>
+          )}
+          <div>
+            <h1 className="doc-ink-strong text-[16pt] font-bold leading-tight">
+              {model.issuer.name}
+            </h1>
+            <div className="doc-ink-subtle mt-0.5 text-[8.5pt] leading-snug">
+              <CompactAddress address={model.issuer.address} />
+            </div>
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="doc-title-bar">TAX INVOICE</div>
+          <div className="doc-ink-subtle text-[8.5pt]">
+            Invoice No.{" "}
+            <span className="doc-ink-strong font-semibold">{model.invoiceNumber}</span>
+          </div>
+          <div className="doc-ink-subtle text-[8.5pt]">
+            Date{" "}
+            <span className="doc-ink-strong font-semibold">
+              {formatDisplayDate(model.invoiceDate)}
+            </span>
+          </div>
+          {model.status === "CANCELLED" && (
+            <div className="doc-status-cancelled mt-1 text-[8.5pt] font-bold">{model.status}</div>
+          )}
+        </div>
+      </div>
+
+      {/* Rounded Billed To & Shipment Details cards */}
+      <div className="doc-parties">
+        <div className="doc-card">
+          <div className="doc-card-label">Billed to</div>
+          <div className="doc-ink-strong mt-1 font-bold">{model.recipient.name}</div>
+          <div className="doc-ink-muted mt-0.5 text-[8.5pt] leading-snug">
+            <CompactAddress address={model.recipient.address} />
+          </div>
+          <div className="doc-ink-muted mt-1 text-[8.5pt]">
+            GSTIN{" "}
+            <span className="doc-ink-strong font-semibold">{model.recipient.gstin || "—"}</span>
+          </div>
+        </div>
+        <div className="doc-card">
+          <div className="doc-card-label">Shipment details</div>
+          <div className="doc-ink-muted mt-1 space-y-1 text-[8.5pt]">
+            <div>
+              Shipper{" "}
+              <span className="doc-ink-strong font-semibold">{model.shipper || "—"}</span>
+            </div>
+            <div>
+              Supply{" "}
+              <span className="doc-ink-strong font-semibold">
+                {model.gstType === "INTRA_STATE"
+                  ? "Intra-state (CGST + SGST)"
+                  : "Inter-state (IGST)"}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Shipment table */}
+      {model.shipmentRows.length > 0 && (
+        <table className="doc-table doc-shipment">
+          <thead>
+            <tr>
+              <th>BE / SB no.</th>
+              <th>Description</th>
+              <th className="text-right">Duty</th>
+              <th className="text-right">Assessable value</th>
+              <th className="text-right">Pkgs</th>
+              <th className="text-right">Weight</th>
+              <th>HAWB no.</th>
+              <th>MAWB no.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {model.shipmentRows.map((row) => (
+              <tr key={row._id.toString()}>
+                <td>
+                  <div className="doc-ink-strong font-medium">{row.beSbNo || "—"}</div>
+                  {row.beSbDate && (
+                    <div className="doc-ink-subtle text-[7.5pt]">
+                      {formatDisplayDate(row.beSbDate)}
+                    </div>
+                  )}
+                </td>
+                <td>{row.description || "—"}</td>
+                <td className="text-right whitespace-nowrap">{formatINR(row.duty)}</td>
+                <td className="text-right whitespace-nowrap">{formatINR(row.assessableValue)}</td>
+                <td className="text-right">{row.packages}</td>
+                <td className="text-right">{row.weight}</td>
+                <td>
+                  <div>{row.hawbNo || "—"}</div>
+                  {row.hawbDate && (
+                    <div className="doc-ink-subtle text-[7.5pt]">
+                      {formatDisplayDate(row.hawbDate)}
+                    </div>
+                  )}
+                </td>
+                <td>
+                  <div>{row.mawbNo || "—"}</div>
+                  {row.mawbDate && (
+                    <div className="doc-ink-subtle text-[7.5pt]">
+                      {formatDisplayDate(row.mawbDate)}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {/* Particulars table */}
+      <table className="doc-table doc-particulars">
+        <thead>
+          <tr>
+            <th className="w-8">#</th>
+            <th>Particulars</th>
+            <th>SAC</th>
+            <th className="text-right">Taxable</th>
+            <th className="text-right">Non-taxable</th>
+            <th>GST</th>
+            <th className="text-right">Tax</th>
+            <th className="text-right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {model.particulars.map((line, index) => {
+            const taxAmount = line.cgstAmount + line.sgstAmount + line.igstAmount;
+            const amount = line.nonTaxableAmount + line.taxableAmount + taxAmount;
+            return (
+              <tr key={line._id.toString()}>
+                <td className="doc-ink-subtle">{line.serialNo}</td>
+                <td className="doc-ink-strong font-medium">{line.description}</td>
+                <td className="doc-ink-muted">{line.sacCode || "—"}</td>
+                <td className="text-right whitespace-nowrap">
+                  {line.taxableAmount ? formatINR(line.taxableAmount) : "—"}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  {line.nonTaxableAmount ? formatINR(line.nonTaxableAmount) : "—"}
+                </td>
+                <td className="doc-ink-muted whitespace-nowrap">{gstRateShort(model, index)}</td>
+                <td className="text-right whitespace-nowrap">
+                  {taxAmount ? formatINR(taxAmount) : "—"}
+                </td>
+                <td className="doc-ink-strong text-right font-semibold whitespace-nowrap">
+                  {formatINR(amount)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+
+      {/* Lower summary: Amount in words (left) + Totals breakdown (right) */}
+      <div className="doc-summary-grid">
+        <div>
+          <div className="doc-card-label">Amount in words</div>
+          <div className="doc-ink-strong mt-1 text-[9pt] font-semibold leading-snug">
+            {model.totals.amountInWords}
+          </div>
+        </div>
+        <div className="doc-totals-stack">
+          <div className="doc-total-row">
+            <span>Total taxable</span>
+            <span>{formatINR(model.totals.totalTaxable)}</span>
+          </div>
+          <div className="doc-total-row">
+            <span>Total non-taxable</span>
+            <span>{formatINR(model.totals.totalNonTaxable)}</span>
+          </div>
+          {(model.gstType === "INTRA_STATE" ||
+            model.totals.totalCGST > 0 ||
+            model.totals.totalSGST > 0) && (
+              <>
+                <div className="doc-total-row">
+                  <span>{cgstLabel}</span>
+                  <span>{formatINR(model.totals.totalCGST)}</span>
+                </div>
+                <div className="doc-total-row">
+                  <span>{sgstLabel}</span>
+                  <span>{formatINR(model.totals.totalSGST)}</span>
+                </div>
+              </>
+            )}
+          {(model.gstType === "INTER_STATE" || model.totals.totalIGST > 0) && (
+            <div className="doc-total-row">
+              <span>{igstLabel}</span>
+              <span>{formatINR(model.totals.totalIGST)}</span>
+            </div>
+          )}
+          <div className="doc-total-divider" />
+          <div className="doc-total-row doc-ink-strong font-bold">
+            <span>Grand total</span>
+            <span>{formatINR(model.totals.grandTotal)}</span>
+          </div>
+          <div className="doc-total-row">
+            <span>Advance paid</span>
+            <span>{formatINR(model.totals.advancePaid)}</span>
+          </div>
+          <div className="doc-balance-box">
+            <span>Balance due</span>
+            <span>{formatINR(model.totals.balanceDue)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div className="doc-bottom">
+        <div>
+          <div className="doc-card-label">Bank details</div>
+          {model.bank ? (
+            <div className="doc-ink-muted mt-1 space-y-0.5 text-[8.5pt]">
+              <div>
+                {model.bank.bankName}, {model.bank.branch}
+              </div>
+              <div>
+                A/C No.{" "}
+                <span className="doc-ink-strong font-semibold">{model.bank.accountNumber}</span>
+              </div>
+              <div>
+                IFSC <span className="doc-ink-strong font-semibold">{model.bank.ifsc}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="doc-ink-subtle mt-1 text-[8.5pt]">—</div>
+          )}
+        </div>
+
+        <div>
+          <div className="doc-card-label">Tax &amp; terms</div>
+          <div className="doc-ink-muted mt-1 space-y-0.5 text-[8.5pt]">
+            <div>
+              GSTIN{" "}
+              <span className="doc-ink-strong font-semibold">{model.issuer.gstin || "—"}</span>
+            </div>
+            {model.terms && (
+              <div className="doc-ink-muted whitespace-pre-wrap">{model.terms}</div>
+            )}
+          </div>
+        </div>
+
+        <div className="doc-ink-muted text-center text-[8.5pt]">
+          {model.signatureEnabled && model.issuer.signatureFileId ? (
+            <Image
+              src={tenantFileSrc(model.issuer.signatureFileId, fileToken)}
+              alt="Authorised signature"
+              width={130}
+              height={46}
+              className="mx-auto object-contain"
+              unoptimized
+            />
+          ) : (
+            <div className="h-12" />
+          )}
+          <div className="doc-sig-line mt-1 pt-1">Authorised signatory</div>
+          <div className="doc-ink-strong font-semibold">{model.issuer.name}</div>
+        </div>
+      </div>
+
+      <div className="doc-generated-note">This is a computer-generated invoice</div>
+    </article>
+  );
+});

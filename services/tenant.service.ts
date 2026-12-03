@@ -1,0 +1,142 @@
+import bcrypt from "bcryptjs";
+import { invalidateUserSessionCache } from "@/lib/auth/session-state";
+import { companyTag, dashboardTag, safeRevalidateTag } from "@/lib/cache/tags";
+import { toCompanyProfileValues } from "@/lib/company/profile";
+import { connectToDatabase } from "@/lib/db/mongoose";
+import { ConflictError } from "@/lib/errors";
+import type { AuthSessionUser } from "@/lib/tenancy/context";
+import { hasRole } from "@/lib/tenancy/types";
+import { ForbiddenError } from "@/lib/errors";
+import { TenantModel } from "@/models/tenant.model";
+import { UserModel } from "@/models/user.model";
+import type { SignupInput } from "@/schemas/auth";
+import type { CompanyProfileInput, CompanyProfileValues } from "@/schemas/tenant";
+import { writeAuditLog } from "./audit.service";
+import { updateCompanyProfile } from "./company.service";
+
+const BCRYPT_ROUNDS = 12;
+
+export async function createTenantWithOwner(input: SignupInput) {
+  await connectToDatabase();
+
+  const email = input.email.toLowerCase().trim();
+  if (await UserModel.exists({ email })) {
+    throw new ConflictError("An account with this email already exists");
+  }
+
+  const tenant = await TenantModel.create({
+    name: input.companyName,
+    companyProfile: {
+      name: input.companyName,
+    },
+    onboardingCompleted: false,
+  });
+
+  try {
+    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    const owner = await UserModel.create({
+      tenantId: tenant._id,
+      name: input.name,
+      email,
+      passwordHash,
+      authProviders: ["credentials"],
+      onboardingComplete: false,
+      sessionVersion: 0,
+      role: "OWNER",
+      isActive: true,
+    });
+
+    await writeAuditLog({
+      tenantId: tenant._id.toString(),
+      userId: owner._id.toString(),
+      action: "SIGNUP",
+      entity: "Tenant",
+      entityId: tenant._id.toString(),
+    });
+
+    return { tenant, owner };
+  } catch (error) {
+    await TenantModel.deleteOne({ _id: tenant._id });
+    throw error;
+  }
+}
+
+export async function completeOnboardingForUser(
+  authUser: AuthSessionUser,
+  input: CompanyProfileInput,
+): Promise<{ profile: CompanyProfileValues; tenantId: string; onboardingComplete: boolean }> {
+  await connectToDatabase();
+
+  if (!authUser.tenantId) {
+    const tenant = await TenantModel.create({
+      name: input.name,
+      companyProfile: input,
+      onboardingCompleted: true,
+    });
+
+    const boundUser = await UserModel.findOneAndUpdate(
+      {
+        _id: authUser.userId,
+        $or: [{ tenantId: { $exists: false } }, { tenantId: null }],
+      },
+      {
+        $set: {
+          tenantId: tenant._id,
+          role: "OWNER",
+          onboardingComplete: true,
+        },
+      },
+      { new: true },
+    ).lean();
+
+    if (!boundUser) {
+      await TenantModel.deleteOne({ _id: tenant._id });
+      throw new ConflictError("Company has already been created for this user");
+    }
+
+    const tenantId = tenant._id.toString();
+    invalidateUserSessionCache(authUser.userId);
+    safeRevalidateTag(companyTag(tenantId));
+    safeRevalidateTag(dashboardTag(tenantId));
+
+    await writeAuditLog({
+      tenantId,
+      userId: authUser.userId,
+      action: "CREATE_TENANT_ONBOARDING",
+      entity: "Tenant",
+      entityId: tenantId,
+    });
+
+    return {
+      profile: toCompanyProfileValues(tenant.companyProfile),
+      tenantId,
+      onboardingComplete: true,
+    };
+  }
+
+  if (!hasRole(authUser.role, "ADMIN")) {
+    throw new ForbiddenError();
+  }
+
+  const ctx = {
+    tenantId: authUser.tenantId,
+    userId: authUser.userId,
+    role: authUser.role,
+  };
+  const profile = await updateCompanyProfile(ctx, input, { completeOnboarding: true });
+  await UserModel.updateMany(
+    { tenantId: ctx.tenantId },
+    { $set: { onboardingComplete: true } },
+  );
+  invalidateUserSessionCache(authUser.userId);
+
+  await writeAuditLog({
+    tenantId: ctx.tenantId,
+    userId: ctx.userId,
+    action: "UPDATE_COMPANY_PROFILE",
+    entity: "Tenant",
+    entityId: ctx.tenantId,
+  });
+
+  return { profile, tenantId: ctx.tenantId, onboardingComplete: true };
+}

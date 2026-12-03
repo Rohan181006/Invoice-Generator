@@ -1,0 +1,541 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Core 4-color brand palette (the only base colors allowed). */
+    --candle: #EFE9D7;
+    --coral: #7D2826;
+    --leaf: #898861;
+    --juniper: #343723;
+
+    /* Light theme tokens — derived strictly from the 4 base colors via color-mix(). */
+    --background: var(--candle);
+    --panel: color-mix(in srgb, var(--candle) 90%, var(--leaf));
+    --canvas: color-mix(in srgb, var(--leaf) 35%, var(--candle));
+    --foreground: var(--juniper);
+    --heading: var(--juniper);
+    --card: color-mix(in srgb, var(--candle) 50%, white);
+    --card-foreground: var(--juniper);
+    --primary: var(--coral);
+    --primary-hover: color-mix(in srgb, var(--coral) 85%, var(--juniper));
+    --primary-foreground: var(--candle);
+    --primary-soft: color-mix(in srgb, var(--leaf) 25%, var(--candle));
+    --primary-soft-foreground: var(--juniper);
+    --promo-from: var(--juniper);
+    --promo-to: color-mix(in srgb, var(--juniper) 65%, var(--leaf));
+    --promo-foreground: var(--candle);
+    --secondary: var(--panel);
+    --secondary-foreground: var(--juniper);
+    --muted: var(--panel);
+    --muted-foreground: color-mix(in srgb, var(--juniper) 75%, var(--candle));
+    --placeholder: color-mix(in srgb, var(--juniper) 75%, var(--candle));
+    --accent: var(--primary-soft);
+    --accent-foreground: var(--juniper);
+    --destructive: var(--coral);
+    --destructive-foreground: var(--candle);
+    --border: color-mix(in srgb, var(--leaf) 45%, var(--candle));
+    --input: var(--leaf);
+    --ring: var(--coral);
+    --ring-glow: color-mix(in srgb, var(--coral) 20%, transparent);
+    --shadow-color: var(--juniper);
+    --radius: 1.125rem; /* 18px */
+
+    /* Component-specific palette derivations */
+    --coral-fill: var(--coral);
+    --coral-fill-foreground: var(--candle);
+    --sidebar: var(--card);
+    --sidebar-foreground: var(--juniper);
+    --sidebar-muted: var(--muted-foreground);
+    --sidebar-border: var(--border);
+    --sidebar-active-bg: var(--candle);
+    --sidebar-active-border: color-mix(in srgb, var(--leaf) 55%, var(--candle));
+    --switch-off: color-mix(in srgb, var(--leaf) 40%, var(--candle));
+    --strength-track: color-mix(in srgb, var(--leaf) 35%, var(--candle));
+    --table-hover: color-mix(in srgb, var(--primary-soft) 40%, transparent);
+    --spotlight-glow: color-mix(in srgb, var(--leaf) 15%, transparent);
+
+    /* Status badges (4-color derivations >= 4.5:1) */
+    --status-paid: var(--juniper);
+    --status-paid-bg: var(--primary-soft);
+    --status-partial: var(--juniper);
+    --status-partial-bg: color-mix(in srgb, var(--leaf) 35%, var(--candle));
+    --status-unpaid: var(--candle);
+    --status-unpaid-bg: var(--coral);
+    --status-draft: var(--muted-foreground);
+    --status-draft-bg: var(--panel);
+    --status-final: var(--juniper);
+    --status-final-bg: var(--primary-soft);
+    --status-cancelled: var(--muted-foreground);
+    --status-cancelled-bg: var(--panel);
+
+    /* Print surface & modal scrim */
+    --print-surface: #ffffff;
+    --scrim: color-mix(in srgb, var(--juniper) 60%, transparent);
+
+    /* Auth layout tokens */
+    --auth-right-bg: var(--background);
+    --auth-card-bg: var(--card);
+    --auth-card-border: var(--border);
+    --auth-input-bg: var(--card);
+  }
+
+  .dark {
+    --background: color-mix(in srgb, var(--juniper) 72%, black);
+    --panel: color-mix(in srgb, var(--juniper) 85%, black);
+    --canvas: color-mix(in srgb, var(--juniper) 60%, black);
+    --foreground: var(--candle);
+    --heading: var(--candle);
+    --card: var(--juniper);
+    --card-foreground: var(--candle);
+    --primary: var(--candle);
+    --primary-hover: color-mix(in srgb, var(--candle) 88%, var(--leaf));
+    --primary-foreground: var(--juniper);
+    --primary-soft: color-mix(in srgb, var(--leaf) 30%, var(--juniper));
+    --primary-soft-foreground: var(--candle);
+    --promo-from: var(--juniper);
+    --promo-to: color-mix(in srgb, var(--juniper) 65%, var(--leaf));
+    --promo-foreground: var(--candle);
+    --secondary: var(--panel);
+    --secondary-foreground: var(--candle);
+    --muted: var(--panel);
+    --muted-foreground: color-mix(in srgb, var(--candle) 75%, var(--juniper));
+    --placeholder: color-mix(in srgb, var(--candle) 75%, var(--juniper));
+    --accent: var(--primary-soft);
+    --accent-foreground: var(--candle);
+    /* Coral is never used as text/icon on Juniper in dark mode; error text uses Candle + alert icon */
+    --destructive: var(--candle);
+    --destructive-foreground: var(--juniper);
+    --border: color-mix(in srgb, var(--leaf) 35%, var(--juniper));
+    --input: var(--leaf);
+    --ring: var(--candle);
+    --ring-glow: color-mix(in srgb, var(--candle) 22%, transparent);
+    --shadow-color: black;
+
+    --coral-fill: var(--coral);
+    --coral-fill-foreground: var(--candle);
+    --sidebar: color-mix(in srgb, var(--juniper) 80%, black);
+    --sidebar-foreground: var(--candle);
+    --sidebar-muted: var(--muted-foreground);
+    --sidebar-border: var(--border);
+    --sidebar-active-bg: var(--candle);
+    --sidebar-active-border: color-mix(in srgb, var(--leaf) 55%, var(--candle));
+    --switch-off: color-mix(in srgb, var(--leaf) 30%, var(--juniper));
+    --strength-track: color-mix(in srgb, var(--leaf) 30%, var(--juniper));
+    --table-hover: color-mix(in srgb, var(--primary-soft) 40%, transparent);
+    --spotlight-glow: color-mix(in srgb, var(--leaf) 15%, transparent);
+
+    --status-paid: var(--candle);
+    --status-paid-bg: var(--primary-soft);
+    --status-partial: var(--candle);
+    --status-partial-bg: color-mix(in srgb, var(--leaf) 35%, var(--juniper));
+    --status-unpaid: var(--candle);
+    --status-unpaid-bg: var(--coral);
+    --status-draft: var(--muted-foreground);
+    --status-draft-bg: var(--panel);
+    --status-final: var(--candle);
+    --status-final-bg: var(--primary-soft);
+    --status-cancelled: var(--muted-foreground);
+    --status-cancelled-bg: var(--panel);
+
+    --scrim: color-mix(in srgb, var(--juniper) 60%, transparent);
+    --auth-right-bg: color-mix(in srgb, var(--juniper) 72%, black);
+    --auth-card-bg: var(--juniper);
+    --auth-card-border: var(--border);
+    --auth-input-bg: var(--juniper);
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--heading);
+    letter-spacing: -0.02em;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+.bg-promo-gradient {
+  background: linear-gradient(180deg, var(--promo-from) 0%, var(--promo-to) 100%);
+  color: var(--promo-foreground);
+}
+
+.bg-auth-brand-panel {
+  background-color: var(--juniper);
+  background-image:
+    radial-gradient(circle at 86% 14%, color-mix(in srgb, var(--leaf) 18%, transparent) 0%, transparent 48%),
+    linear-gradient(45deg, var(--coral) 0%, var(--juniper) 100%);
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  background: radial-gradient(
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    var(--spotlight-glow),
+    transparent 70%
+  );
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+/* ============================================================================
+ * .invoice-theme-lock — strictly freezes every CSS token used by InvoiceDocument
+ * so neither the Candle/Coral/Leaf/Juniper app theme nor .dark affects invoices.
+ * ========================================================================== */
+.invoice-theme-lock,
+.dark .invoice-theme-lock {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #111827;
+  --card: #ffffff;
+  --card-foreground: #111827;
+  --muted: #f8fafc;
+  --muted-foreground: #475569;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --print-surface: #ffffff;
+
+  --invoice-accent: #1d4ed8;
+  --invoice-title-bg: hsl(213.8 100% 96.9%);
+  --invoice-text: #111827;
+  --invoice-surface: #ffffff;
+  --invoice-border: #e2e8f0;
+  --invoice-border-strong: #cbd5e1;
+  --invoice-table-header: #f8fafc;
+  --invoice-ink-strong: #0f172a;
+  --invoice-ink-muted: #475569;
+  --invoice-ink-subtle: #64748b;
+  --invoice-status-danger: #dc2626;
+  --invoice-note: #64748b;
+}
+
+.invoice-document {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: 12mm 13mm;
+  background: var(--invoice-surface);
+  color: var(--invoice-text);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.38;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  display: flex;
+  flex-direction: column;
+}
+
+.invoice-document[style] {
+  --invoice-title-bg: color-mix(in srgb, var(--invoice-accent) 8%, white);
+}
+
+.invoice-document .doc-ink-strong {
+  color: var(--invoice-ink-strong);
+}
+
+.invoice-document .doc-ink-muted {
+  color: var(--invoice-ink-muted);
+}
+
+.invoice-document .doc-ink-subtle {
+  color: var(--invoice-ink-subtle);
+}
+
+.invoice-document .doc-status-cancelled {
+  color: var(--invoice-status-danger);
+}
+
+.invoice-document .doc-sig-line {
+  border-top: 1px solid var(--invoice-border-strong);
+}
+
+.invoice-document .doc-label,
+.invoice-document .doc-card-label {
+  font-weight: 700;
+  font-size: 7.5pt;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--invoice-ink-subtle);
+}
+
+.invoice-document .doc-monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 11mm;
+  height: 11mm;
+  border-radius: 2.2mm;
+  background: var(--invoice-accent);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12pt;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.invoice-document .doc-topline {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10mm;
+  border-bottom: 1.5pt solid var(--invoice-accent);
+  padding-bottom: 4.5mm;
+}
+
+.invoice-document .doc-title-bar {
+  margin-bottom: 1mm;
+  color: var(--invoice-accent);
+  font-size: 16pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+
+.invoice-document .doc-parties {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 5mm;
+  margin-top: 5mm;
+}
+
+.invoice-document .doc-card {
+  border: 0.6pt solid var(--invoice-border);
+  border-radius: 2mm;
+  padding: 3mm 3.5mm;
+}
+
+.invoice-document .doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 5mm;
+  font-size: 8.5pt;
+}
+
+.invoice-document .doc-table th,
+.invoice-document .doc-table td {
+  border-bottom: 0.5pt solid var(--invoice-border);
+  padding: 2mm 2mm;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.invoice-document .doc-table th {
+  border-top: 0.5pt solid var(--invoice-border);
+  background: var(--invoice-table-header);
+  color: var(--invoice-ink-muted);
+  font-size: 7.5pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 1.8mm 2mm;
+}
+
+.invoice-document .doc-shipment {
+  font-size: 8.25pt;
+}
+
+.invoice-document .doc-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 68mm;
+  gap: 10mm;
+  margin-top: 6mm;
+  align-items: start;
+}
+
+.invoice-document .doc-totals-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4mm;
+  font-size: 8.5pt;
+  color: var(--invoice-ink-muted);
+}
+
+.invoice-document .doc-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4mm;
+}
+
+.invoice-document .doc-total-divider {
+  border-top: 0.5pt solid var(--invoice-border);
+  margin: 0.5mm 0;
+}
+
+.invoice-document .doc-balance-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1.5mm;
+  padding: 2mm 3mm;
+  border: 0.8pt solid var(--invoice-accent);
+  border-radius: 1.8mm;
+  background: var(--invoice-title-bg);
+  color: var(--invoice-accent);
+  font-weight: 700;
+  font-size: 9.5pt;
+}
+
+.invoice-document .doc-grand-total,
+.invoice-document .doc-balance-due {
+  color: var(--invoice-accent);
+  font-weight: 700;
+}
+
+.invoice-document .doc-bottom {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 44mm;
+  gap: 8mm;
+  margin-top: auto;
+  padding-top: 6mm;
+  border-top: 0.5pt solid var(--invoice-border);
+  align-items: end;
+}
+
+.invoice-document .doc-generated-note {
+  margin-top: 5mm;
+  text-align: center;
+  font-size: 7.5pt;
+  color: var(--invoice-note);
+}
+
+.invoice-document.invoice-preview {
+  width: 100%;
+  min-width: 155mm;
+  min-height: 0;
+  margin: 0;
+  padding: 6mm;
+  box-shadow: none;
+  font-size: 8.5pt;
+}
+
+.invoice-document.invoice-preview .doc-table {
+  font-size: 7.5pt;
+}
+
+.invoice-document.invoice-preview .doc-table th,
+.invoice-document.invoice-preview .doc-table td {
+  padding: 1.1mm 1.3mm;
+}
+
+.invoice-document.invoice-preview .doc-summary-grid {
+  grid-template-columns: 1fr 56mm;
+  gap: 6mm;
+}
+
+.invoice-document.invoice-preview .doc-bottom {
+  grid-template-columns: 1fr 1fr 34mm;
+  gap: 4mm;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 10mm 16mm;
+  }
+
+  body {
+    background: var(--print-surface) !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  main.container {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .invoice-document {
+    width: auto;
+    min-height: auto;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .invoice-document .doc-table thead {
+    display: table-header-group;
+  }
+
+  .invoice-document .doc-table tfoot {
+    display: table-footer-group;
+  }
+
+  .invoice-document tr,
+  .invoice-document .doc-parties,
+  .invoice-document .doc-summary-grid,
+  .invoice-document .doc-bottom {
+    break-inside: avoid;
+  }
+
+  .batch-print-item {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .batch-print-item:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
+
+@keyframes auth-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.animate-auth-shake {
+  animation: auth-shake 0.35s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-auth-shake {
+    animation: none;
+  }
+}

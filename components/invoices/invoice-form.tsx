@@ -1,0 +1,1577 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
+  Plus,
+  Printer,
+  Trash2,
+} from "lucide-react";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FormProvider,
+  useFieldArray,
+  useForm,
+  useFormContext,
+  useWatch,
+  type Control,
+  type FieldPath,
+} from "react-hook-form";
+import { DeleteInvoiceButton } from "@/components/invoices/delete-invoice-button";
+import { InvoiceDocument } from "@/components/invoices/invoice-document";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { DatePickerInput } from "@/components/ui/date-picker";
+import { FieldError } from "@/components/ui/field-error";
+
+const LazyDialog = dynamic(
+  () => import("@/components/ui/dialog").then((m) => m.Dialog),
+  { ssr: false },
+);
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, type SelectOption } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
+import { determineGstType, type GstType } from "@/lib/gst/calculate";
+import {
+  calculateFromForm,
+  mergeNotesIntoTerms,
+  toLibraryParticularInput,
+} from "@/lib/gst/invoice-mapper";
+import {
+  bpsToPercent,
+  formatINR,
+  paiseToRupees,
+  percentToBps,
+  rupeesToPaise,
+} from "@/lib/gst/money";
+import type { InvoiceDetail } from "@/lib/invoices/serialize";
+import type { ParticularSummary, RecipientDetail } from "@/lib/recipients/serialize";
+import { cn, parseNumericInput, sanitizeNumericInput } from "@/lib/utils";
+import {
+  invoiceFormSchema,
+  invoiceParticularFormSchema,
+  type InvoiceFormValues,
+  type InvoiceParticularFormValue,
+} from "@/schemas/invoice";
+import type { CompanyProfileValues } from "@/schemas/tenant";
+import type { InvoicePrintModel } from "@/services/invoice-print.service";
+
+export type RecipientOption = {
+  id: string;
+  name: string;
+  gstin: string;
+  stateCode: string;
+  email?: string;
+  phone?: string;
+  address?: RecipientDetail["address"];
+  city?: string;
+  state?: string;
+};
+
+type Props = {
+  pageTitle?: string;
+  recipients: RecipientOption[];
+  issuerStateCode: string;
+  issuerProfile?: CompanyProfileValues;
+  suggestedInvoiceNumber?: string;
+  defaultTerms: string;
+  defaultNotes: string;
+  initialInvoice?: InvoiceDetail;
+  canEdit?: boolean;
+  canDelete?: boolean;
+};
+
+type SaveVariables = {
+  values: InvoiceFormValues;
+  mode: "manual" | "autosave" | "send";
+};
+
+const CURRENCY_OPTIONS: SelectOption[] = [
+  {
+    value: "INR",
+    label: "Indian Rupee",
+    leading: <span aria-hidden="true" className="text-base leading-none">🇮🇳</span>,
+  },
+  {
+    value: "USD",
+    label: "US Dollar",
+    leading: <span aria-hidden="true" className="text-base leading-none">🇺🇸</span>,
+  },
+];
+
+function formatAddressString(recipient?: RecipientOption): string {
+  if (!recipient) {
+    return "";
+  }
+  if (recipient.address) {
+    return [
+      recipient.address.line1,
+      recipient.address.line2,
+      recipient.address.city,
+      recipient.address.state,
+      recipient.address.pincode,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
+  return [recipient.city, recipient.state].filter(Boolean).join(", ");
+}
+
+function recipientInitials(name: string): string {
+  const [a, b] = name.trim().split(/\s+/).filter(Boolean);
+  if (!a) {
+    return "RC";
+  }
+  if (!b) {
+    return a.slice(0, 2).toUpperCase();
+  }
+  return `${a[0] ?? ""}${b[0] ?? ""}`.toUpperCase();
+}
+
+function ratesForGstType(gstType: GstType) {
+  return gstType === "INTRA_STATE"
+    ? { cgstPercent: 9, sgstPercent: 9, igstPercent: 0 }
+    : { cgstPercent: 0, sgstPercent: 0, igstPercent: 18 };
+}
+
+function buildDefaults(props: Props): InvoiceFormValues {
+  if (props.initialInvoice) {
+    return props.initialInvoice.values;
+  }
+  const first = props.recipients[0];
+  const gstType = first
+    ? determineGstType(props.issuerStateCode, first.stateCode)
+    : "INTRA_STATE";
+
+  return {
+    recipientId: first?.id ?? "",
+    invoiceNumber: props.suggestedInvoiceNumber ?? "",
+    invoiceDate: new Date().toISOString().slice(0, 10),
+    placeOfSupplyStateCode: first?.stateCode ?? props.issuerStateCode,
+    gstType,
+    gstTypeOverridden: false,
+    shipper: "",
+    issuerBillNumber: "",
+    recipientName: first?.name ?? "",
+    recipientGstin: first?.gstin ?? "",
+    shipmentRows: [],
+    particulars: [
+      {
+        description: "",
+        sacCode: "",
+        taxType: "TAXABLE",
+        amountRupees: 0,
+        ...ratesForGstType(gstType),
+      },
+    ],
+    advancePaidRupees: 0,
+    signatureEnabled: true,
+    terms: mergeNotesIntoTerms(props.defaultTerms, props.defaultNotes),
+    notes: "",
+  };
+}
+
+function FieldDate({
+  name,
+  label,
+  placeholder,
+}: {
+  name: FieldPath<InvoiceFormValues>;
+  label: string;
+  placeholder?: string;
+}) {
+  const { control, setValue } = useFormContext<InvoiceFormValues>();
+  const value = useWatch({ control, name });
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={name} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
+      <DatePickerInput
+        id={name}
+        value={typeof value === "string" ? value : ""}
+        placeholder={placeholder ?? "Select date"}
+        onChange={(iso) =>
+          setValue(name, iso as never, {
+            shouldDirty: true,
+            shouldValidate: true,
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function Field({
+  name,
+  label,
+  type = "text",
+  step,
+  placeholder,
+}: {
+  name: FieldPath<InvoiceFormValues>;
+  label: string;
+  type?: "text" | "date" | "number" | "email";
+  step?: string;
+  placeholder?: string;
+}) {
+  const { register } = useFormContext<InvoiceFormValues>();
+
+  if (type === "date") {
+    return <FieldDate name={name} label={label} placeholder={placeholder} />;
+  }
+
+  if (type === "number") {
+    const allowDecimal = step !== "1";
+    const registration = register(name, { setValueAs: parseNumericInput });
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={name} className="text-xs font-medium text-muted-foreground">
+          {label}
+        </Label>
+        <Input
+          id={name}
+          type="text"
+          inputMode={allowDecimal ? "decimal" : "numeric"}
+          placeholder={placeholder}
+          {...registration}
+          onChange={(event) => {
+            const clean = sanitizeNumericInput(event.target.value, allowDecimal);
+            if (clean !== event.target.value) {
+              event.target.value = clean;
+            }
+            return registration.onChange(event);
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={name} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
+      <Input id={name} type={type} placeholder={placeholder} {...register(name)} />
+    </div>
+  );
+}
+
+const DeleteInvoiceHeaderAction = memo(function DeleteInvoiceHeaderAction({
+  control,
+  activeInvoiceId,
+}: {
+  control: Control<InvoiceFormValues>;
+  activeInvoiceId: string;
+}) {
+  const invoiceNumber = useWatch({ control, name: "invoiceNumber" });
+  return (
+    <DeleteInvoiceButton
+      invoiceId={activeInvoiceId}
+      invoiceNumber={invoiceNumber}
+      redirectTo="/invoices"
+      variant="outline"
+      size="default"
+    />
+  );
+});
+
+const InvoiceTotalsSummary = memo(function InvoiceTotalsSummary({
+  control,
+}: {
+  control: Control<InvoiceFormValues>;
+}) {
+  const [particulars, advancePaidRupees, gstType] = useWatch({
+    control,
+    name: ["particulars", "advancePaidRupees", "gstType"],
+  });
+
+  const calculation = useMemo(
+    () =>
+      calculateFromForm({
+        particulars: particulars ?? [],
+        advancePaidRupees: advancePaidRupees ?? 0,
+        gstType: gstType ?? "INTRA_STATE",
+      } as InvoiceFormValues),
+    [particulars, advancePaidRupees, gstType],
+  );
+
+  return (
+    <div className="flex flex-col justify-end rounded-[12px] border border-border bg-panel px-4 py-2.5 text-xs">
+      <div className="flex justify-between">
+        <span className="text-muted-foreground">Grand total</span>
+        <span className="font-semibold text-heading">{formatINR(calculation.grandTotal)}</span>
+      </div>
+      <div className="mt-1 flex justify-between">
+        <span className="text-muted-foreground">Balance due</span>
+        <span className="font-semibold text-heading">{formatINR(calculation.balanceDue)}</span>
+      </div>
+    </div>
+  );
+});
+
+const ParticularItemRow = memo(function ParticularItemRow({
+  index,
+  expanded,
+  canMoveDown,
+  canRemove,
+  onToggleExpand,
+  onSaveToLibrary,
+  onMoveRow,
+  onRequestDelete,
+}: {
+  index: number;
+  expanded: boolean;
+  canMoveDown: boolean;
+  canRemove: boolean;
+  onToggleExpand: (index: number) => void;
+  onSaveToLibrary: (index: number) => void;
+  onMoveRow: (from: number, to: number) => void;
+  onRequestDelete: (index: number) => void;
+}) {
+  const { register } = useFormContext<InvoiceFormValues>();
+  return (
+    <div className="space-y-2.5 rounded-[14px] border border-border bg-card p-3">
+      <Input
+        aria-label={`Item ${index + 1} description`}
+        placeholder={`Item #${index + 1} description`}
+        {...register(`particulars.${index}.description`)}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <button
+          type="button"
+          onClick={() => onToggleExpand(index)}
+          className="inline-flex min-h-10 items-center gap-1 py-2 font-medium text-muted-foreground hover:text-heading sm:min-h-0 sm:py-0"
+        >
+          {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          <span>SAC &amp; GST rates</span>
+        </button>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" variant="ghost" size="sm" onClick={() => onSaveToLibrary(index)}>
+            Save to library
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onMoveRow(index, index - 1)}
+            disabled={index === 0}
+          >
+            Up
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onMoveRow(index, index + 1)}
+            disabled={!canMoveDown}
+          >
+            Down
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => onRequestDelete(index)}
+            disabled={!canRemove}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Remove</span>
+          </Button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
+          <Field name={`particulars.${index}.sacCode`} label="SAC code" />
+          <div className="space-y-1.5">
+            <Label
+              htmlFor={`particulars.${index}.taxType`}
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Tax type
+            </Label>
+            <select
+              id={`particulars.${index}.taxType`}
+              className="flex h-12 w-full rounded-[12px] border border-input bg-card px-3 text-sm text-foreground focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+              {...register(`particulars.${index}.taxType`)}
+            >
+              <option value="TAXABLE">Taxable</option>
+              <option value="NON_TAXABLE">Non-taxable</option>
+            </select>
+          </div>
+          <Field
+            name={`particulars.${index}.amountRupees`}
+            label="Amount (Rs)"
+            type="number"
+            step="0.01"
+          />
+          <Field
+            name={`particulars.${index}.cgstPercent`}
+            label="CGST %"
+            type="number"
+            step="0.01"
+          />
+          <Field
+            name={`particulars.${index}.sgstPercent`}
+            label="SGST %"
+            type="number"
+            step="0.01"
+          />
+          <Field
+            name={`particulars.${index}.igstPercent`}
+            label="IGST %"
+            type="number"
+            step="0.01"
+          />
+        </div>
+      )}
+    </div>
+  );
+});
+
+const InvoicePreviewPane = memo(function InvoicePreviewPane({
+  control,
+  defaultValues,
+  activeInvoiceId,
+  recipients,
+  issuerStateCode,
+  issuerProfile,
+  suggestedInvoiceNumber,
+  defaultTerms,
+  initialInvoice,
+  isSaving,
+  onPrintClick,
+}: {
+  control: Control<InvoiceFormValues>;
+  defaultValues: InvoiceFormValues;
+  activeInvoiceId?: string;
+  recipients: RecipientOption[];
+  issuerStateCode: string;
+  issuerProfile: CompanyProfileValues;
+  suggestedInvoiceNumber?: string;
+  defaultTerms: string;
+  initialInvoice?: InvoiceDetail;
+  isSaving: boolean;
+  onPrintClick: () => void;
+}) {
+  const watched = useWatch({ control, defaultValue: defaultValues });
+  const [debouncedValues, setDebouncedValues] = useState<InvoiceFormValues>(defaultValues);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedValues(watched as InvoiceFormValues);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [watched]);
+
+  const deferredValues = useDeferredValue(debouncedValues);
+
+  const selectedRecipient = useMemo(
+    () => recipients.find((item) => item.id === deferredValues.recipientId),
+    [recipients, deferredValues.recipientId],
+  );
+
+  const calculation = useMemo(() => calculateFromForm(deferredValues), [deferredValues]);
+
+  const previewModel = useMemo<InvoicePrintModel>(() => {
+    const defaultBank =
+      issuerProfile.bankAccounts.find((account) => account.isDefault) ??
+      issuerProfile.bankAccounts[0];
+    const safeNumber = (v: unknown) =>
+      typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0;
+
+    return {
+      id: activeInvoiceId ?? "preview",
+      invoiceNumber:
+        (deferredValues.invoiceNumber ?? "").trim() || suggestedInvoiceNumber || "DRAFT",
+      status: initialInvoice?.status ?? "DRAFT",
+      paymentStatus: initialInvoice?.paymentStatus ?? "UNPAID",
+      payments: initialInvoice?.payments ?? [],
+      invoiceDate: deferredValues.invoiceDate || new Date().toISOString().slice(0, 10),
+      gstType: deferredValues.gstType === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE",
+      placeOfSupplyStateCode: deferredValues.placeOfSupplyStateCode || issuerStateCode,
+      shipper: deferredValues.shipper ?? "",
+      issuerBillNumber: deferredValues.issuerBillNumber ?? "",
+      issuer: {
+        name: issuerProfile.name,
+        address: {
+          line1: issuerProfile.address.line1,
+          line2: issuerProfile.address.line2 ?? "",
+          city: issuerProfile.address.city,
+          state: issuerProfile.address.state,
+          stateCode: issuerProfile.address.stateCode,
+          pincode: issuerProfile.address.pincode,
+        },
+        email: issuerProfile.email ?? "",
+        phone: issuerProfile.phone ?? "",
+        gstin: issuerProfile.gstin ?? "",
+        pan: "",
+        jurisdiction: "",
+        logoFileId: issuerProfile.logoFileId ?? "",
+        signatureFileId: issuerProfile.signatureFileId ?? "",
+      },
+      recipient: {
+        name: deferredValues.recipientName || selectedRecipient?.name || "",
+        address: selectedRecipient?.address ?? {
+          line1: "",
+          line2: "",
+          city: selectedRecipient?.city ?? "",
+          state: selectedRecipient?.state ?? "",
+          stateCode:
+            selectedRecipient?.stateCode ?? deferredValues.placeOfSupplyStateCode ?? "",
+          pincode: "",
+        },
+        gstin: deferredValues.recipientGstin ?? "",
+        email: selectedRecipient?.email ?? "",
+        phone: selectedRecipient?.phone ?? "",
+      },
+      bank: defaultBank
+        ? {
+            accountNumber: defaultBank.accountNumber,
+            bankName: defaultBank.bankName,
+            branch: defaultBank.branch,
+            ifsc: defaultBank.ifsc,
+          }
+        : undefined,
+      shipmentRows: (deferredValues.shipmentRows ?? []).map((row, index) => ({
+        _id: { toString: () => `ship-${index}` } as InvoicePrintModel["shipmentRows"][number]["_id"],
+        beSbNo: row.beSbNo ?? "",
+        beSbDate: row.beSbDate ?? "",
+        description: row.description ?? "",
+        duty: rupeesToPaise(safeNumber(row.dutyRupees)),
+        assessableValue: rupeesToPaise(safeNumber(row.assessableValueRupees)),
+        packages: safeNumber(row.packages),
+        weight: safeNumber(row.weight),
+        hawbNo: row.hawbNo ?? "",
+        hawbDate: row.hawbDate ?? "",
+        mawbNo: row.mawbNo ?? "",
+        mawbDate: row.mawbDate ?? "",
+      })),
+      particulars: (deferredValues.particulars ?? []).map((line, index) => {
+        const amount = rupeesToPaise(safeNumber(line.amountRupees));
+        const calcLine = calculation.lines[index];
+        return {
+          _id: { toString: () => `line-${index}` } as InvoicePrintModel["particulars"][number]["_id"],
+          serialNo: index + 1,
+          description: line.description || "—",
+          sacCode: line.sacCode ?? "",
+          nonTaxableAmount: line.taxType === "NON_TAXABLE" ? amount : 0,
+          taxableAmount: line.taxType === "TAXABLE" ? amount : 0,
+          cgstRate: percentToBps(safeNumber(line.cgstPercent)),
+          sgstRate: percentToBps(safeNumber(line.sgstPercent)),
+          igstRate: percentToBps(safeNumber(line.igstPercent)),
+          cgstAmount: calcLine?.cgstAmount ?? 0,
+          sgstAmount: calcLine?.sgstAmount ?? 0,
+          igstAmount: calcLine?.igstAmount ?? 0,
+        };
+      }),
+      totals: {
+        totalNonTaxable: calculation.totalNonTaxable,
+        totalTaxable: calculation.totalTaxable,
+        totalCGST: calculation.totalCGST,
+        totalSGST: calculation.totalSGST,
+        totalIGST: calculation.totalIGST,
+        grandTotal: calculation.grandTotal,
+        advancePaid: calculation.advancePaid,
+        balanceDue: calculation.balanceDue,
+        amountInWords: calculation.amountInWords,
+      },
+      terms: deferredValues.terms || defaultTerms || "",
+      signatureEnabled: deferredValues.signatureEnabled,
+      accentColor: issuerProfile.accentColor || DEFAULT_ACCENT_COLOR,
+    };
+  }, [
+    activeInvoiceId,
+    calculation,
+    defaultTerms,
+    deferredValues,
+    initialInvoice,
+    issuerProfile,
+    issuerStateCode,
+    selectedRecipient,
+    suggestedInvoiceNumber,
+  ]);
+
+  const canPrint = activeInvoiceId || invoiceFormSchema.safeParse(deferredValues).success;
+
+  return (
+    <div className="flex flex-col rounded-[18px] border border-border bg-panel p-6 shadow-soft">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold tracking-tight text-heading">Preview</h2>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isSaving || !canPrint}
+          onClick={onPrintClick}
+        >
+          <Printer className="h-3.5 w-3.5" />
+          <span>Print / PDF</span>
+        </Button>
+      </div>
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label="Invoice live preview"
+        className="max-h-[calc(100vh-12rem)] flex-1 overflow-auto rounded-[16px] border border-border shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <InvoiceDocument model={previewModel} preview />
+      </div>
+    </div>
+  );
+});
+
+export function InvoiceForm(props: Props) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [activeInvoiceId, setActiveInvoiceId] = useState<string | undefined>(
+    props.initialInvoice?.id,
+  );
+  const activeInvoiceIdRef = useRef<string | undefined>(props.initialInvoice?.id);
+  const [message, setMessage] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [librarySearch, setLibrarySearch] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [currency, setCurrency] = useState("INR");
+  const [sendModalOpen, setSendModalOpen] = useState(false);
+  const [pendingDeleteRow, setPendingDeleteRow] = useState<{
+    kind: "particular" | "shipment";
+    index: number;
+  } | null>(null);
+  const [expandedItems, setExpandedItems] = useState<Record<number, boolean>>({});
+
+  const defaults = useMemo(() => buildDefaults(props), [props]);
+  const [addressDisplay, setAddressDisplay] = useState<string>(() =>
+    formatAddressString(
+      props.recipients.find((r) => r.id === defaults.recipientId) ?? props.recipients[0],
+    ),
+  );
+
+  const form = useForm<InvoiceFormValues>({
+    resolver: zodResolver(invoiceFormSchema),
+    defaultValues: defaults,
+    mode: "onChange",
+  });
+  const { control, register, watch, getValues, setValue, handleSubmit, formState } = form;
+
+  const particularsArray = useFieldArray({
+    control,
+    name: "particulars",
+    keyName: "fieldId",
+  });
+  const shipmentArray = useFieldArray({
+    control,
+    name: "shipmentRows",
+    keyName: "fieldId",
+  });
+
+  const recipientId = useWatch({ control, name: "recipientId" });
+  const placeOfSupply = useWatch({ control, name: "placeOfSupplyStateCode" });
+  const gstTypeOverridden = useWatch({ control, name: "gstTypeOverridden" });
+  const invoiceDateValue = useWatch({ control, name: "invoiceDate" });
+  const signatureEnabled = useWatch({ control, name: "signatureEnabled" });
+
+  const selectedRecipient = useMemo(
+    () => props.recipients.find((item) => item.id === recipientId),
+    [props.recipients, recipientId],
+  );
+
+  const prevRecipientIdRef = useRef<string>(defaults.recipientId);
+  useEffect(() => {
+    if (!selectedRecipient || prevRecipientIdRef.current === recipientId) {
+      return;
+    }
+    prevRecipientIdRef.current = recipientId;
+    setValue("recipientName", selectedRecipient.name, { shouldDirty: true });
+    setValue("recipientGstin", selectedRecipient.gstin ?? "", { shouldDirty: true });
+    setValue("placeOfSupplyStateCode", selectedRecipient.stateCode, { shouldDirty: true });
+    setAddressDisplay(formatAddressString(selectedRecipient));
+  }, [recipientId, selectedRecipient, setValue]);
+
+  useEffect(() => {
+    if (!gstTypeOverridden) {
+      setValue("gstType", determineGstType(props.issuerStateCode, placeOfSupply), {
+        shouldDirty: true,
+      });
+    }
+  }, [placeOfSupply, gstTypeOverridden, props.issuerStateCode, setValue]);
+
+  const lastSavedRef = useRef<string>(
+    props.initialInvoice ? JSON.stringify(props.initialInvoice.values) : "",
+  );
+
+  const saveMutation = useMutation<InvoiceDetail, Error, SaveVariables>({
+    mutationFn: async ({ values: payload }) => {
+      const currentId = activeInvoiceIdRef.current;
+      const isNew = !currentId;
+      const bodyPayload: InvoiceFormValues =
+        isNew &&
+        (payload.invoiceNumber ?? "").trim() === (props.suggestedInvoiceNumber ?? "").trim()
+          ? { ...payload, invoiceNumber: undefined }
+          : payload;
+      const response = await fetch(isNew ? "/api/invoices" : `/api/invoices/${currentId}`, {
+        method: isNew ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      });
+      if (response.status === 401) {
+        throw new Error(
+          "Your session expired. Please sign in again in another tab before saving.",
+        );
+      }
+      const contentType = response.headers.get("content-type") ?? "";
+      const data = contentType.includes("application/json")
+        ? ((await response.json().catch(() => ({}))) as {
+            invoice?: InvoiceDetail;
+            error?: string;
+          })
+        : {};
+      if (!response.ok || !data.invoice) {
+        throw new Error(data.error ?? "Saving invoice failed");
+      }
+      return data.invoice;
+    },
+    onSuccess: async (invoice, variables) => {
+      const isFirstCreate = !activeInvoiceIdRef.current;
+      activeInvoiceIdRef.current = invoice.id;
+      setActiveInvoiceId(invoice.id);
+      lastSavedRef.current = JSON.stringify(variables.values);
+      if (
+        isFirstCreate &&
+        invoice.invoiceNumber &&
+        invoice.invoiceNumber !== (variables.values.invoiceNumber ?? "").trim()
+      ) {
+        setValue("invoiceNumber", invoice.invoiceNumber, { shouldDirty: false });
+      }
+      const libraryIds = variables.values.particulars
+        .map((line) => line.libraryId)
+        .filter((id): id is string => Boolean(id));
+      if (libraryIds.length > 0) {
+        await fetch(`/api/recipients/${variables.values.recipientId}/particulars/use`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: libraryIds }),
+        }).catch(() => undefined);
+      }
+      queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      setMessage(variables.mode === "autosave" ? "All changes saved" : "Invoice saved");
+      if (isFirstCreate) {
+        window.history.replaceState(null, "", `/invoices/${invoice.id}/edit`);
+      }
+      if (variables.mode === "send") {
+        setSendModalOpen(true);
+      }
+    },
+    onError: (error) => setMessage(error.message),
+  });
+
+  const saveMutateRef = useRef(saveMutation.mutate);
+  useEffect(() => {
+    saveMutateRef.current = saveMutation.mutate;
+  }, [saveMutation.mutate]);
+
+  const savePendingRef = useRef(saveMutation.isPending);
+  useEffect(() => {
+    savePendingRef.current = saveMutation.isPending;
+  }, [saveMutation.isPending]);
+
+  useEffect(() => {
+    if (props.canEdit === false) {
+      return;
+    }
+    let timer: number | undefined;
+    const subscription = watch(() => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+      timer = window.setTimeout(() => {
+        if (savePendingRef.current) {
+          return;
+        }
+        const parsed = invoiceFormSchema.safeParse(getValues());
+        if (!parsed.success) {
+          return;
+        }
+        const snapshot = JSON.stringify(parsed.data);
+        if (snapshot === lastSavedRef.current) {
+          return;
+        }
+        saveMutateRef.current({ values: parsed.data, mode: "autosave" });
+      }, 1800);
+    });
+    return () => {
+      subscription.unsubscribe();
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [watch, props.canEdit, getValues]);
+
+  useEffect(() => {
+    if (!recipientId) {
+      return;
+    }
+    void queryClient.prefetchQuery({
+      queryKey: ["invoice-library-particulars", recipientId, ""],
+      staleTime: 5 * 60 * 1000,
+      queryFn: async () => {
+        const response = await fetch(`/api/recipients/${recipientId}/particulars?search=`);
+        const data = (await response.json()) as { items?: ParticularSummary[] };
+        if (!response.ok) {
+          return [];
+        }
+        return Array.isArray(data.items) ? data.items : [];
+      },
+    });
+  }, [queryClient, recipientId]);
+
+  const libraryQuery = useQuery({
+    queryKey: ["invoice-library-particulars", recipientId, librarySearch],
+    enabled: libraryOpen && Boolean(recipientId),
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const response = await fetch(
+        `/api/recipients/${recipientId}/particulars?search=${encodeURIComponent(librarySearch)}`,
+      );
+      const data = (await response.json()) as { items?: ParticularSummary[] };
+      if (!response.ok) {
+        throw new Error("Loading saved particulars failed");
+      }
+      return Array.isArray(data.items) ? data.items : [];
+    },
+  });
+
+  const libraryItems = Array.isArray(libraryQuery.data) ? libraryQuery.data : [];
+
+  function addItemRow() {
+    particularsArray.append({
+      description: "",
+      sacCode: "",
+      taxType: "TAXABLE",
+      amountRupees: 0,
+      ...ratesForGstType(getValues("gstType") ?? "INTRA_STATE"),
+    });
+  }
+
+  function removeItemRow(index: number) {
+    particularsArray.remove(index);
+  }
+
+  const moveItemRow = useCallback(
+    (from: number, to: number) => {
+      particularsArray.move(from, to);
+    },
+    [particularsArray],
+  );
+
+  const toggleExpandItem = useCallback((index: number) => {
+    setExpandedItems((prev) => ({ ...prev, [index]: !prev[index] }));
+  }, []);
+
+  const requestDeleteParticular = useCallback((index: number) => {
+    setPendingDeleteRow({ kind: "particular", index });
+  }, []);
+
+  function addFromLibrary() {
+    libraryItems
+      .filter((item) => selectedIds.has(item.id))
+      .forEach((item) => {
+        const defaultRupees = item.defaultAmount == null ? 0 : paiseToRupees(item.defaultAmount);
+        const line: InvoiceParticularFormValue = {
+          libraryId: item.id,
+          description: item.description,
+          sacCode: item.sacCode,
+          taxType: item.defaultTaxType,
+          amountRupees: defaultRupees,
+          cgstPercent: bpsToPercent(item.defaultCgstRate),
+          sgstPercent: bpsToPercent(item.defaultSgstRate),
+          igstPercent: bpsToPercent(item.defaultIgstRate),
+        };
+        particularsArray.append(line);
+      });
+    setSelectedIds(new Set());
+    setLibraryOpen(false);
+  }
+
+  async function addFromPrevious() {
+    if (!recipientId) {
+      return;
+    }
+    const response = await fetch(`/api/invoices/previous?recipientId=${recipientId}`);
+    if (!response.ok) {
+      setMessage("No previous invoice found");
+      return;
+    }
+    const data = (await response.json()) as { particulars?: InvoiceParticularFormValue[] };
+    if (!data.particulars?.length) {
+      setMessage("No previous particulars found");
+      return;
+    }
+    data.particulars.forEach((line) => {
+      particularsArray.append(line);
+    });
+    setMessage("Previous particulars added");
+  }
+
+  const saveRowToLibrary = useCallback(
+    async (index: number) => {
+      const row = getValues(`particulars.${index}`);
+      const parsed = invoiceParticularFormSchema.safeParse(row);
+      if (!parsed.success) {
+        setMessage("Complete this row before saving it to the library");
+        return;
+      }
+      const currentRecipientId = getValues("recipientId");
+      const response = await fetch(`/api/recipients/${currentRecipientId}/particulars`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(toLibraryParticularInput(currentRecipientId, parsed.data)),
+      });
+      if (!response.ok) {
+        const data = (await response.json()) as { error?: string };
+        setMessage(data.error ?? "Could not save particular");
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ["particulars", recipientId] });
+      queryClient.invalidateQueries({ queryKey: ["invoice-library-particulars", recipientId] });
+      setMessage("Saved to recipient library");
+    },
+    [getValues, queryClient, recipientId],
+  );
+
+  const submitAsDraft = handleSubmit((payload) =>
+    saveMutation.mutate({ values: payload, mode: "manual" }),
+  );
+
+  const submitAndSend = handleSubmit((payload) =>
+    saveMutation.mutate({ values: payload, mode: "send" }),
+  );
+
+  const saveAsyncRef = useRef(saveMutation.mutateAsync);
+  useEffect(() => {
+    saveAsyncRef.current = saveMutation.mutateAsync;
+  }, [saveMutation.mutateAsync]);
+
+  const openPrintView = useCallback(async () => {
+    const parsed = invoiceFormSchema.safeParse(getValues());
+    if (parsed.success) {
+      const snapshot = JSON.stringify(parsed.data);
+      if (snapshot !== lastSavedRef.current || !activeInvoiceIdRef.current) {
+        try {
+          const saved = await saveAsyncRef.current({ values: parsed.data, mode: "manual" });
+          router.push(`/invoices/${saved.id}/print`);
+          return;
+        } catch {
+          return;
+        }
+      }
+    }
+    if (activeInvoiceIdRef.current) {
+      router.push(`/invoices/${activeInvoiceIdRef.current}/print`);
+    }
+  }, [getValues, router]);
+
+  const recipientSelectOptions: SelectOption[] = useMemo(
+    () =>
+      props.recipients.map((recipient) => ({
+        value: recipient.id,
+        label: recipient.name,
+        description: recipient.email || recipient.gstin || `State code ${recipient.stateCode}`,
+        leading: (
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary-soft-foreground">
+            {recipientInitials(recipient.name)}
+          </span>
+        ),
+      })),
+    [props.recipients],
+  );
+
+  return (
+    <FormProvider {...form}>
+      <div className="-m-4 sm:-m-6">
+        {/* Page header row */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-background px-6 py-4">
+          <div className="flex flex-wrap items-center gap-4">
+            <h1 className="text-2xl font-semibold tracking-tight text-heading">
+              {props.pageTitle ?? (props.initialInvoice ? "Edit Invoice" : "New Invoice")}
+            </h1>
+            <span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
+            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">
+              <span>Show Preview</span>
+              <Switch
+                aria-label="Show Preview"
+                checked={previewOpen}
+                onCheckedChange={setPreviewOpen}
+              />
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {saveMutation.isPending ? "Saving..." : message || "Autosave active"}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {props.canDelete && activeInvoiceId && (
+              <DeleteInvoiceHeaderAction control={control} activeInvoiceId={activeInvoiceId} />
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={props.canEdit === false || saveMutation.isPending}
+              onClick={() => void submitAsDraft()}
+            >
+              Save as Draft
+            </Button>
+            <Button
+              type="button"
+              disabled={props.canEdit === false || saveMutation.isPending}
+              onClick={() => void submitAndSend()}
+            >
+              Send Invoice
+            </Button>
+          </div>
+        </div>
+
+        {/* Two-column layout */}
+        <div
+          className={cn(
+            "grid gap-4 p-6",
+            previewOpen && props.issuerProfile ? "grid-cols-1 lg:grid-cols-2 lg:items-stretch" : "grid-cols-1",
+          )}
+        >
+          {/* Left card: Invoice details form */}
+          <form onSubmit={submitAsDraft} className="flex flex-col">
+            <fieldset disabled={props.canEdit === false} className="flex-1">
+              <Card className="h-full space-y-6 p-6">
+                {/* Section 1: Invoice details */}
+                <section className="space-y-4">
+                  <h2 className="text-xl font-semibold tracking-tight text-heading">
+                    Invoice details
+                  </h2>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="recipientSelect" className="text-xs font-medium text-muted-foreground">
+                      Bill to
+                    </Label>
+                    <Select
+                      id="recipientSelect"
+                      value={recipientId}
+                      onValueChange={(nextId) =>
+                        setValue("recipientId", nextId, { shouldDirty: true, shouldValidate: true })
+                      }
+                      options={recipientSelectOptions}
+                      placeholder="Select recipient"
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      name="invoiceNumber"
+                      label="Invoice number"
+                      placeholder="INV/2026-27/0001"
+                    />
+
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="invoiceDateTrigger"
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        Due date
+                      </Label>
+                      <DatePickerInput
+                        id="invoiceDateTrigger"
+                        allowClear={false}
+                        align="right"
+                        value={invoiceDateValue}
+                        onChange={(iso) =>
+                          setValue("invoiceDate", iso, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="recipientAddressDisplay"
+                      className="text-xs font-medium text-muted-foreground"
+                    >
+                      Address
+                    </Label>
+                    <Input
+                      id="recipientAddressDisplay"
+                      value={addressDisplay}
+                      onChange={(event) => setAddressDisplay(event.target.value)}
+                      placeholder="Enter new address"
+                    />
+                  </div>
+                </section>
+
+                <div className="border-t border-border" />
+
+                {/* Section 2: Invoice items */}
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xl font-semibold tracking-tight text-heading">
+                      Invoice items
+                    </h2>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" size="sm" onClick={addFromPrevious}>
+                        Use previous
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setLibraryOpen((open) => !open)}
+                      >
+                        Saved particulars
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="currencySelect"
+                      className="text-xs font-medium text-muted-foreground"
+                    >
+                      Currency
+                    </Label>
+                    <Select
+                      id="currencySelect"
+                      value={currency}
+                      onValueChange={setCurrency}
+                      options={CURRENCY_OPTIONS}
+                    />
+                  </div>
+
+                  {libraryOpen && (
+                    <div className="space-y-3 rounded-[14px] border border-border bg-panel p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Input
+                          className="h-10 max-w-xs"
+                          placeholder="Search description or SAC code"
+                          value={librarySearch}
+                          onChange={(event) => setLibrarySearch(event.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={addFromLibrary}
+                          disabled={selectedIds.size === 0}
+                        >
+                          Add selected ({selectedIds.size})
+                        </Button>
+                      </div>
+                      <div className="overflow-x-auto rounded-[12px] border border-border bg-card">
+                        <table className="w-full text-xs">
+                          <thead className="bg-panel text-left text-muted-foreground">
+                            <tr>
+                              <th className="w-8 px-3 py-2">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Select all saved particulars"
+                                  checked={
+                                    libraryItems.length > 0 &&
+                                    libraryItems.every((item) => selectedIds.has(item.id))
+                                  }
+                                  onChange={(event) => {
+                                    if (event.target.checked) {
+                                      setSelectedIds(new Set(libraryItems.map((item) => item.id)));
+                                    } else {
+                                      setSelectedIds(new Set());
+                                    }
+                                  }}
+                                />
+                              </th>
+                              <th className="px-2.5 py-2 font-medium">#</th>
+                              <th className="px-2.5 py-2 font-medium">Description</th>
+                              <th className="px-2.5 py-2 font-medium">SAC</th>
+                              <th className="px-2.5 py-2 font-medium">Tax</th>
+                              <th className="px-2.5 py-2 font-medium">Default</th>
+                              <th className="px-2.5 py-2 font-medium">Rates</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {!libraryQuery.isPending && libraryItems.length === 0 && (
+                              <tr>
+                                <td
+                                  colSpan={7}
+                                  className="px-3 py-5 text-center text-muted-foreground"
+                                >
+                                  No saved particulars yet.
+                                </td>
+                              </tr>
+                            )}
+                            {libraryItems.map((item, index) => {
+                              const checked = selectedIds.has(item.id);
+                              const toggle = (nextChecked: boolean) => {
+                                const next = new Set(selectedIds);
+                                if (nextChecked) {
+                                  next.add(item.id);
+                                } else {
+                                  next.delete(item.id);
+                                }
+                                setSelectedIds(next);
+                              };
+                              return (
+                                <tr
+                                  key={item.id}
+                                  onClick={() => toggle(!checked)}
+                                  className="cursor-pointer border-t border-border transition-colors hover:bg-muted/50"
+                                >
+                                  <td
+                                    className="px-3 py-2"
+                                    onClick={(event) => event.stopPropagation()}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Select ${item.description}`}
+                                      checked={checked}
+                                      onChange={(event) => toggle(event.target.checked)}
+                                    />
+                                  </td>
+                                  <td className="px-2.5 py-2 text-muted-foreground">{index + 1}</td>
+                                  <td className="px-2.5 py-2 font-medium text-heading">
+                                    {item.description}
+                                  </td>
+                                  <td className="px-2.5 py-2">{item.sacCode || "-"}</td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultTaxType.replace("_", " ")}
+                                  </td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultAmount == null
+                                      ? "-"
+                                      : formatINR(item.defaultAmount)}
+                                  </td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultTaxType === "TAXABLE"
+                                      ? `${bpsToPercent(item.defaultCgstRate)}% + ${bpsToPercent(item.defaultSgstRate)}% / ${bpsToPercent(item.defaultIgstRate)}%`
+                                      : "-"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Items list */}
+                  <div className="space-y-3">
+                    <div className="px-1 text-xs font-medium text-muted-foreground">Items</div>
+
+                    {particularsArray.fields.map((field, index) => (
+                      <ParticularItemRow
+                        key={field.fieldId}
+                        index={index}
+                        expanded={Boolean(expandedItems[index])}
+                        canMoveDown={index < particularsArray.fields.length - 1}
+                        canRemove={particularsArray.fields.length > 1}
+                        onToggleExpand={toggleExpandItem}
+                        onSaveToLibrary={saveRowToLibrary}
+                        onMoveRow={moveItemRow}
+                        onRequestDelete={requestDeleteParticular}
+                      />
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={addItemRow}
+                      className="inline-flex min-h-10 items-center gap-1.5 py-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-coral sm:min-h-0 sm:py-0 dark:hover:text-muted-foreground"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Add Item</span>
+                    </button>
+                  </div>
+                </section>
+
+                <div className="border-t border-border" />
+
+                {/* Section 3: Shipment & GST details */}
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-xl font-semibold tracking-tight text-heading">
+                      Shipment &amp; GST details
+                    </h2>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        shipmentArray.append({
+                          beSbNo: "",
+                          beSbDate: "",
+                          description: "",
+                          dutyRupees: 0,
+                          assessableValueRupees: 0,
+                          packages: 0,
+                          weight: 0,
+                          hawbNo: "",
+                          hawbDate: "",
+                          mawbNo: "",
+                          mawbDate: "",
+                        })
+                      }
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add shipment row
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field name="recipientName" label="Recipient name on invoice" />
+                    <Field name="recipientGstin" label="Recipient GSTIN" />
+                    <Field name="shipper" label="Shipper" />
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="gstType"
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        GST type
+                      </Label>
+                      <select
+                        id="gstType"
+                        className="flex h-12 w-full rounded-[12px] border border-input bg-card px-3 text-sm text-foreground focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+                        {...register("gstType")}
+                      >
+                        <option value="INTRA_STATE">Intra-state (CGST + SGST)</option>
+                        <option value="INTER_STATE">Inter-state (IGST)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-sm text-foreground">
+                    <input type="checkbox" {...register("gstTypeOverridden")} />
+                    <span>Override automatic GST type</span>
+                  </label>
+
+                  {shipmentArray.fields.map((field, index) => (
+                    <div
+                      key={field.fieldId}
+                      className="grid gap-3 rounded-[14px] border border-border bg-panel p-4 sm:grid-cols-2"
+                    >
+                      <Field name={`shipmentRows.${index}.beSbNo`} label="BE/SB no." />
+                      <Field name={`shipmentRows.${index}.beSbDate`} label="BE/SB date" type="date" />
+                      <div className="sm:col-span-2">
+                        <Field name={`shipmentRows.${index}.description`} label="Description" />
+                      </div>
+                      <Field
+                        name={`shipmentRows.${index}.dutyRupees`}
+                        label="Duty (Rs)"
+                        type="number"
+                        step="0.01"
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.assessableValueRupees`}
+                        label="Assessable value (Rs)"
+                        type="number"
+                        step="0.01"
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.packages`}
+                        label="Packages"
+                        type="number"
+                        step="1"
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.weight`}
+                        label="Weight"
+                        type="number"
+                        step="0.001"
+                      />
+                      <Field name={`shipmentRows.${index}.hawbNo`} label="HAWB no." />
+                      <Field name={`shipmentRows.${index}.hawbDate`} label="HAWB date" type="date" />
+                      <Field name={`shipmentRows.${index}.mawbNo`} label="MAWB no." />
+                      <Field name={`shipmentRows.${index}.mawbDate`} label="MAWB date" type="date" />
+                      <div className="flex gap-2 sm:col-span-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => shipmentArray.move(index, index - 1)}
+                          disabled={index === 0}
+                        >
+                          Up
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => shipmentArray.move(index, index + 1)}
+                          disabled={index === shipmentArray.fields.length - 1}
+                        >
+                          Down
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => setPendingDeleteRow({ kind: "shipment", index })}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Remove</span>
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+
+                <div className="border-t border-border" />
+
+                {/* Section 4: Payment & footer */}
+                <section className="space-y-4">
+                  <h2 className="text-xl font-semibold tracking-tight text-heading">
+                    Payment &amp; terms
+                  </h2>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                      name="advancePaidRupees"
+                      label="Advance paid (Rs)"
+                      type="number"
+                      step="0.01"
+                    />
+                    <InvoiceTotalsSummary control={control} />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="terms" className="text-xs font-medium text-muted-foreground">
+                      Terms
+                    </Label>
+                    <textarea
+                      id="terms"
+                      rows={3}
+                      className="flex w-full rounded-[12px] border border-input bg-card px-4 py-3 text-sm text-foreground transition-all duration-150 placeholder:text-placeholder focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+                      {...register("terms")}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-sm font-medium text-foreground">
+                      Include authorised signature on print/PDF
+                    </span>
+                    <Switch
+                      aria-label="Include authorised signature"
+                      checked={Boolean(signatureEnabled)}
+                      onCheckedChange={(checked) =>
+                        setValue("signatureEnabled", checked, { shouldDirty: true })
+                      }
+                    />
+                  </div>
+
+                  {Object.keys(formState.errors).length > 0 && (
+                    <FieldError message="Check the highlighted fields" className="text-sm" />
+                  )}
+                </section>
+              </Card>
+            </fieldset>
+          </form>
+
+          {/* Right card: Live Preview */}
+          {previewOpen && props.issuerProfile && (
+            <InvoicePreviewPane
+              control={control}
+              defaultValues={defaults}
+              activeInvoiceId={activeInvoiceId}
+              recipients={props.recipients}
+              issuerStateCode={props.issuerStateCode}
+              issuerProfile={props.issuerProfile}
+              suggestedInvoiceNumber={props.suggestedInvoiceNumber}
+              defaultTerms={props.defaultTerms}
+              initialInvoice={props.initialInvoice}
+              isSaving={saveMutation.isPending}
+              onPrintClick={() => void openPrintView()}
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Row removal confirmation modal */}
+      {Boolean(pendingDeleteRow) && (
+        <LazyDialog
+          open={Boolean(pendingDeleteRow)}
+          onOpenChange={(open) => !open && setPendingDeleteRow(null)}
+        >
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-coral-fill text-coral-fill-foreground">
+                <AlertCircle className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-lg font-semibold text-heading">
+                  Remove {pendingDeleteRow?.kind === "shipment" ? "shipment row" : "item"}?
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  This row will be removed from the current invoice.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setPendingDeleteRow(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => {
+                  if (pendingDeleteRow?.kind === "particular") {
+                    removeItemRow(pendingDeleteRow.index);
+                  } else if (pendingDeleteRow?.kind === "shipment") {
+                    shipmentArray.remove(pendingDeleteRow.index);
+                  }
+                  setPendingDeleteRow(null);
+                }}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                <span>Confirm remove</span>
+              </Button>
+            </div>
+          </div>
+        </LazyDialog>
+      )}
+
+      {/* Send Invoice Success Modal */}
+      {sendModalOpen && (
+        <LazyDialog open={sendModalOpen} onOpenChange={setSendModalOpen}>
+          <div className="flex flex-col items-center py-2 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-juniper text-candle shadow-soft">
+              <ClipboardCheck className="h-7 w-7" />
+            </div>
+            <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight text-heading">
+              Your invoice has been sent successfully 🚀
+            </h2>
+            <p className="mt-2 max-w-xs text-sm text-muted-foreground">
+              Your invoice is saved and ready to view, print, or download as a PDF anytime.
+            </p>
+            <Button
+              type="button"
+              size="lg"
+              className="mt-6 w-full"
+              onClick={() => {
+                setSendModalOpen(false);
+                router.push("/invoices");
+              }}
+            >
+              Back to Invoices
+            </Button>
+          </div>
+        </LazyDialog>
+      )}
+    </FormProvider>
+  );
+}
