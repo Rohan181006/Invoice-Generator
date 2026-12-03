@@ -350,6 +350,8 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.locator('[id="address.pincode"]').fill("110001");
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
+    await page.locator("#dpaSignerName").fill(`Google User ${tag}`);
+    await page.locator("#acceptDpa").check();
     await page.getByRole("button", { name: "Finish setup" }).click();
     await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
   });

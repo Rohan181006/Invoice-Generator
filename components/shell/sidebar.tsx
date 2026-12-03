@@ -127,7 +127,13 @@ export function Sidebar({
       label: "Settings",
       href: "/settings/company",
       icon: Settings,
-      active: pathname.startsWith("/settings"),
+      active: pathname === "/settings/company",
+    },
+    {
+      label: "Privacy & Data",
+      href: "/settings/privacy",
+      icon: FileText,
+      active: pathname.startsWith("/settings/privacy"),
     },
   ];
 

@@ -39,7 +39,10 @@ export async function POST(request: Request) {
       );
     }
 
-    await createTenantWithOwner(parsed.data);
+    await createTenantWithOwner(parsed.data, {
+      ip: clientIp(request.headers),
+      userAgent: request.headers.get("user-agent") ?? "",
+    });
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (error instanceof AppError) {

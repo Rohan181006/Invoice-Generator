@@ -79,19 +79,25 @@ async function seedTwoTenants() {
     name: "Alpha Owner",
     email: "alpha@example.com",
     password: "Password1!",
+    acceptLegal: true,
   });
   const b = await createTenantWithOwner({
     companyName: "Beta Exports",
     name: "Beta Owner",
     email: "beta@example.com",
     password: "Password1!",
+    acceptLegal: true,
   });
   const ctxA = { id: a.owner._id.toString(), tenantId: a.tenant._id.toString(), role: "OWNER" as const };
   const ctxB = { id: b.owner._id.toString(), tenantId: b.tenant._id.toString(), role: "OWNER" as const };
 
   setSessionIdentity(ctxA);
   await patchCompanyProfileHandler(
-    makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", VALID_COMPANY_FIXTURE),
+    makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", {
+      ...VALID_COMPANY_FIXTURE,
+      acceptDpa: true,
+      dpaSignerName: "Alpha Owner",
+    }),
   );
   const recARes = await createRecipientHandler(
     makeJsonRequest("http://localhost:3000/api/recipients", "POST", VALID_RECIPIENT_FIXTURE),
@@ -102,6 +108,8 @@ async function seedTwoTenants() {
   await patchCompanyProfileHandler(
     makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", {
       ...VALID_COMPANY_FIXTURE,
+      acceptDpa: true,
+      dpaSignerName: "Beta Owner",
       name: "Beta Exports Pvt Ltd",
       gstin: "27AABCB1234F1Z2",
       pan: "AABCB1234F",

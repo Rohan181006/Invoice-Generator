@@ -1,13 +1,16 @@
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
+import { useState } from "react";
 import type { FieldErrors, FieldPath } from "react-hook-form";
-import { useFieldArray, useFormContext } from "react-hook-form";
+import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { AccentColorField } from "@/components/company/accent-color-field";
 import { FileUploadField } from "@/components/company/file-upload-field";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { maskBankAccountNumber } from "@/lib/privacy/mask";
 import { parseNumericInput, sanitizeNumericInput } from "@/lib/utils";
 import type { CompanyProfileValues } from "@/schemas/tenant";
 
@@ -136,6 +139,56 @@ export function TaxFields() {
   );
 }
 
+function MaskedBankAccountInput({ index }: { index: number }) {
+  const { register, control } = useFormContext<CompanyProfileValues>();
+  const [revealed, setRevealed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const fieldName = `bankAccounts.${index}.accountNumber` as const;
+  const value = useWatch({ control, name: fieldName }) ?? "";
+  const reg = register(fieldName);
+
+  const showPlain = revealed || focused || !value;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={fieldName}>Account number</Label>
+        <button
+          type="button"
+          onClick={() => setRevealed((prev) => !prev)}
+          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={revealed ? "Hide account number" : "Reveal account number"}
+        >
+          {revealed ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+          <span>{revealed ? "Hide" : "Reveal"}</span>
+        </button>
+      </div>
+      {showPlain ? (
+        <Input
+          id={fieldName}
+          type="text"
+          autoComplete="off"
+          {...reg}
+          onFocus={() => setFocused(true)}
+          onBlur={(e) => {
+            setFocused(false);
+            return reg.onBlur(e);
+          }}
+        />
+      ) : (
+        <Input
+          id={fieldName}
+          type="text"
+          readOnly
+          value={maskBankAccountNumber(value)}
+          onFocus={() => setFocused(true)}
+          aria-label="Masked account number"
+        />
+      )}
+    </div>
+  );
+}
+
 export function BankFields() {
   const { control, register, formState } = useFormContext<CompanyProfileValues>();
   const { fields, append, remove } = useFieldArray({ control, name: "bankAccounts" });
@@ -144,10 +197,7 @@ export function BankFields() {
     <div className="space-y-4">
       {fields.map((field, index) => (
         <div key={field.id} className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2">
-          <TextField
-            name={`bankAccounts.${index}.accountNumber`}
-            label="Account number"
-          />
+          <MaskedBankAccountInput index={index} />
           <TextField name={`bankAccounts.${index}.bankName`} label="Bank name" />
           <TextField name={`bankAccounts.${index}.branch`} label="Branch" />
           <TextField name={`bankAccounts.${index}.ifsc`} label="IFSC" placeholder="HDFC0001234" />

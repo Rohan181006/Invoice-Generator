@@ -2,6 +2,7 @@
 
 import { Loader2 } from "lucide-react";
 import { signIn } from "next-auth/react";
+import Link from "next/link";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -89,6 +90,28 @@ export function GoogleAuthSection({
           {loading ? "Redirecting to Google…" : "Continue with Google"}
         </span>
       </button>
+
+      <p className="text-center text-xs leading-relaxed text-muted-foreground">
+        By continuing, you agree to our{" "}
+        <Link
+          href="/terms"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-foreground underline underline-offset-2 hover:text-primary"
+        >
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link
+          href="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-foreground underline underline-offset-2 hover:text-primary"
+        >
+          Privacy Policy
+        </Link>
+        .
+      </p>
 
       <div className="flex items-center gap-3" role="separator" aria-label="or">
         <span className="h-px flex-1 bg-border" />

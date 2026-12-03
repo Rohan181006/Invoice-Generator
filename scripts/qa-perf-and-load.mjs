@@ -130,6 +130,7 @@ async function main() {
     _id: tenantId,
     name: "Perf Freight Ltd",
     onboardingCompleted: true,
+    acceptedDpaVersion: "1.0",
     companyProfile: {
       name: "Perf Freight Ltd",
       gstin: "07AABCS1429B1Z5",
@@ -176,6 +177,8 @@ async function main() {
     role: "OWNER",
     isActive: true,
     onboardingComplete: true,
+    acceptedTermsVersion: "1.0",
+    acceptedPrivacyVersion: "1.0",
     sessionVersion: 0,
     createdAt: now,
     updatedAt: now,

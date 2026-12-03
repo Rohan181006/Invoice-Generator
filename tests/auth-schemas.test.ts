@@ -32,15 +32,26 @@ describe("auth schemas", () => {
     expect(strongPasswordSchema.safeParse("StrongPass1!").success).toBe(true);
   });
 
-  it("validates matching passwords on signupFormSchema", () => {
+  it("validates matching passwords and legal consent on signupFormSchema", () => {
     const mismatch = signupFormSchema.safeParse({
       companyName: "SR International",
       name: "Rohan",
       email: "rohan@example.com",
       password: "Password1!",
       confirmPassword: "Password2!",
+      acceptLegal: true,
     });
     expect(mismatch.success).toBe(false);
+
+    const missingConsent = signupFormSchema.safeParse({
+      companyName: "SR International",
+      name: "Rohan",
+      email: "rohan@example.com",
+      password: "Password1!",
+      confirmPassword: "Password1!",
+      acceptLegal: false,
+    });
+    expect(missingConsent.success).toBe(false);
 
     const valid = signupFormSchema.safeParse({
       companyName: "SR International",
@@ -48,6 +59,7 @@ describe("auth schemas", () => {
       email: "rohan@example.com",
       password: "Password1!",
       confirmPassword: "Password1!",
+      acceptLegal: true,
     });
     expect(valid.success).toBe(true);
   });
@@ -58,6 +70,7 @@ describe("auth schemas", () => {
       name: "Rohan",
       email: "rohan@example.com",
       password: "Password1!",
+      acceptLegal: true,
     });
     expect(valid.success).toBe(true);
   });

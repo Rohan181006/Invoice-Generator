@@ -49,10 +49,17 @@ vi.mock("@/lib/auth/auth", () => ({
   auth: async () => mem.authSession,
 }));
 
+vi.mock("@/models/consent-record.model", () => ({
+  ConsentRecordModel: {
+    insertMany: async () => [],
+  },
+}));
+
 vi.mock("@/models/user.model", () => ({
   UserModel: {
     findOne: async (filter: Record<string, unknown>) =>
       mem.users.find((u) => u.email === filter.email) ?? null,
+    updateOne: async () => ({ modifiedCount: 1 }),
     findOneAndUpdate: (filter: Record<string, unknown>, update: Record<string, unknown>) => {
       const user =
         mem.users.find((u) => {
@@ -94,6 +101,7 @@ vi.mock("@/models/tenant.model", () => ({
       mem.tenants = mem.tenants.filter((t) => String(t._id) !== String(filter._id));
       return { deletedCount: 1 };
     },
+    updateOne: async () => ({ modifiedCount: 1 }),
   },
 }));
 
@@ -218,30 +226,34 @@ describe("Google OAuth account rules, onboarding, and tenant isolation", () => {
 
     // Complete onboarding creates Tenant and assigns user as OWNER.
     const authUser = await getAuthSessionUser();
-    const onboarded = await completeOnboardingForUser(authUser, {
-      name: "New Founder Studio",
-      address: {
-        line1: "10 MG Road",
-        line2: "",
-        city: "Bengaluru",
-        state: "Karnataka",
-        stateCode: "29",
-        pincode: "560001",
+    const onboarded = await completeOnboardingForUser(
+      authUser,
+      {
+        name: "New Founder Studio",
+        address: {
+          line1: "10 MG Road",
+          line2: "",
+          city: "Bengaluru",
+          state: "Karnataka",
+          stateCode: "29",
+          pincode: "560001",
+        },
+        email: "billing@newfounder.in",
+        phone: "9999999999",
+        logoFileId: "",
+        signatureFileId: "",
+        accentColor: "#1D4ED8",
+        gstin: "",
+        pan: "",
+        jurisdiction: "",
+        bankAccounts: [],
+        invoicePrefix: "INV",
+        financialYearStartMonth: 4,
+        defaultTerms: "",
+        defaultNotes: "",
       },
-      email: "billing@newfounder.in",
-      phone: "9999999999",
-      logoFileId: "",
-      signatureFileId: "",
-      accentColor: "#1D4ED8",
-      gstin: "",
-      pan: "",
-      jurisdiction: "",
-      bankAccounts: [],
-      invoicePrefix: "INV",
-      financialYearStartMonth: 4,
-      defaultTerms: "",
-      defaultNotes: "",
-    });
+      { acceptDpa: true, dpaSignerName: "New Founder" },
+    );
 
     expect(onboarded.onboardingComplete).toBe(true);
     expect(onboarded.tenantId).toBeTruthy();

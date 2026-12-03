@@ -3,10 +3,10 @@ import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import { companyTag, dashboardTag, safeRevalidateTag } from "@/lib/cache/tags";
 import { toCompanyProfileValues } from "@/lib/company/profile";
 import { connectToDatabase } from "@/lib/db/mongoose";
-import { ConflictError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
+import { getRequiredLegalVersions, recordLegalConsent } from "@/lib/legal/consent";
 import type { AuthSessionUser } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
-import { ForbiddenError } from "@/lib/errors";
 import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import type { SignupInput } from "@/schemas/auth";
@@ -16,7 +16,10 @@ import { updateCompanyProfile } from "./company.service";
 
 const BCRYPT_ROUNDS = 12;
 
-export async function createTenantWithOwner(input: SignupInput) {
+export async function createTenantWithOwner(
+  input: SignupInput,
+  requestMeta: { ip?: string; userAgent?: string } = {},
+) {
   await connectToDatabase();
 
   const email = input.email.toLowerCase().trim();
@@ -24,6 +27,7 @@ export async function createTenantWithOwner(input: SignupInput) {
     throw new ConflictError("An account with this email already exists");
   }
 
+  const requiredVersions = getRequiredLegalVersions();
   const tenant = await TenantModel.create({
     name: input.companyName,
     companyProfile: {
@@ -41,9 +45,20 @@ export async function createTenantWithOwner(input: SignupInput) {
       passwordHash,
       authProviders: ["credentials"],
       onboardingComplete: false,
+      acceptedTermsVersion: requiredVersions.terms,
+      acceptedPrivacyVersion: requiredVersions.privacy,
       sessionVersion: 0,
       role: "OWNER",
       isActive: true,
+    });
+
+    await recordLegalConsent({
+      userId: owner._id.toString(),
+      tenantId: tenant._id.toString(),
+      documents: ["terms", "privacy"],
+      method: "checkbox",
+      ip: requestMeta.ip ?? "unknown",
+      userAgent: requestMeta.userAgent ?? "",
     });
 
     await writeAuditLog({
@@ -64,14 +79,30 @@ export async function createTenantWithOwner(input: SignupInput) {
 export async function completeOnboardingForUser(
   authUser: AuthSessionUser,
   input: CompanyProfileInput,
+  dpaConsent?: {
+    acceptDpa?: boolean;
+    dpaSignerName?: string;
+    ip?: string;
+    userAgent?: string;
+  },
 ): Promise<{ profile: CompanyProfileValues; tenantId: string; onboardingComplete: boolean }> {
   await connectToDatabase();
+  const requiredVersions = getRequiredLegalVersions();
 
   if (!authUser.tenantId) {
+    if (!dpaConsent?.acceptDpa) {
+      throw new ValidationError("You must accept the Data Processing Agreement to create your company");
+    }
+    const signerName = (dpaConsent.dpaSignerName ?? "").trim();
+    if (signerName.length < 2) {
+      throw new ValidationError("Enter the authorized signer's full name for the DPA");
+    }
+
     const tenant = await TenantModel.create({
       name: input.name,
       companyProfile: input,
       onboardingCompleted: true,
+      acceptedDpaVersion: requiredVersions.dpa,
     });
 
     const boundUser = await UserModel.findOneAndUpdate(
@@ -95,6 +126,16 @@ export async function completeOnboardingForUser(
     }
 
     const tenantId = tenant._id.toString();
+    await recordLegalConsent({
+      userId: authUser.userId,
+      tenantId,
+      documents: ["dpa"],
+      method: "onboarding",
+      ip: dpaConsent.ip ?? "unknown",
+      userAgent: dpaConsent.userAgent ?? "",
+      signerName,
+    });
+
     invalidateUserSessionCache(authUser.userId);
     safeRevalidateTag(companyTag(tenantId));
     safeRevalidateTag(dashboardTag(tenantId));
@@ -118,6 +159,21 @@ export async function completeOnboardingForUser(
     throw new ForbiddenError();
   }
 
+  const existingTenant = await TenantModel.findById(authUser.tenantId)
+    .select("onboardingCompleted acceptedDpaVersion")
+    .lean();
+
+  const needsDpa = !existingTenant?.acceptedDpaVersion || !existingTenant?.onboardingCompleted;
+  if (needsDpa && existingTenant?.acceptedDpaVersion !== requiredVersions.dpa) {
+    if (!dpaConsent?.acceptDpa) {
+      throw new ValidationError("You must accept the Data Processing Agreement to finish setup");
+    }
+    const signerName = (dpaConsent.dpaSignerName ?? "").trim();
+    if (signerName.length < 2) {
+      throw new ValidationError("Enter the authorized signer's full name for the DPA");
+    }
+  }
+
   const ctx = {
     tenantId: authUser.tenantId,
     userId: authUser.userId,
@@ -128,6 +184,19 @@ export async function completeOnboardingForUser(
     { tenantId: ctx.tenantId },
     { $set: { onboardingComplete: true } },
   );
+
+  if (dpaConsent?.acceptDpa) {
+    await recordLegalConsent({
+      userId: authUser.userId,
+      tenantId: ctx.tenantId,
+      documents: ["dpa"],
+      method: "onboarding",
+      ip: dpaConsent.ip ?? "unknown",
+      userAgent: dpaConsent.userAgent ?? "",
+      signerName: (dpaConsent.dpaSignerName ?? "").trim() || input.name,
+    });
+  }
+
   invalidateUserSessionCache(authUser.userId);
 
   await writeAuditLog({

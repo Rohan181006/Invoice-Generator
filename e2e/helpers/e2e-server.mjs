@@ -293,6 +293,7 @@ function createControlServer({ smtp, identityState, mongoUri }) {
         _id: tenantId,
         name: data.companyName || "Seeded Corp",
         onboardingCompleted: true,
+        acceptedDpaVersion: "1.0",
         companyProfile: {
           name: data.companyName || "Seeded Corp",
           gstin: "07AABCS1429B1Z5",
@@ -331,6 +332,8 @@ function createControlServer({ smtp, identityState, mongoUri }) {
         role: data.role || "OWNER",
         isActive: true,
         onboardingComplete: true,
+        acceptedTermsVersion: "1.0",
+        acceptedPrivacyVersion: "1.0",
         sessionVersion: 0,
         createdAt: now,
         updatedAt: now,

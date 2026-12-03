@@ -40,6 +40,6 @@ export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
 
 export const config = {
   matcher: [
-    "/((?!api/auth|api/health|api/password|_next/static|_next/image|favicon.ico|sign-in|sign-up|login|signup|forgot-password|verify-code|reset-password|pdf-render).*)",
+    "/((?!api/auth|api/health|api/password|_next/static|_next/image|favicon.ico|sign-in|sign-up|login|signup|forgot-password|verify-code|reset-password|pdf-render|legal|terms|privacy|dpa|subprocessors|cookies|security).*)",
   ],
 };

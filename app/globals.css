@@ -571,6 +571,20 @@
     break-after: auto;
     page-break-after: auto;
   }
+
+  .legal-print-main {
+    padding: 0 !important;
+  }
+
+  .legal-print-article {
+    max-width: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
 }
 
 @keyframes auth-shake {

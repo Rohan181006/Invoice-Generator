@@ -34,6 +34,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
+        # Pre-launch CI override while [[...]] placeholders remain in legal.config.ts; remove before production launch.
+        env:
+          ALLOW_LEGAL_PLACEHOLDERS: "1"
       - run: npm run test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -53,6 +56,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
+        # Pre-launch CI override while [[...]] placeholders remain in legal.config.ts; remove before production launch.
+        env:
+          ALLOW_LEGAL_PLACEHOLDERS: "1"
       - run: npm run test:visual
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -72,6 +78,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
+        # Pre-launch CI override while [[...]] placeholders remain in legal.config.ts; remove before production launch.
+        env:
+          ALLOW_LEGAL_PLACEHOLDERS: "1"
       - run: npm run test:a11y
       - if: failure()
         uses: actions/upload-artifact@v4

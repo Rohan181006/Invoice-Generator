@@ -16,6 +16,7 @@ import {
 import { GoogleAuthSection } from "@/components/auth/google-auth-button";
 import { PasswordInput } from "@/components/auth/password-input";
 import { PasswordStrengthMeter } from "@/components/auth/password-strength";
+import { FieldError } from "@/components/ui/field-error";
 import { signupFormSchema, type SignupFormValues } from "@/schemas/auth";
 
 export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
@@ -37,6 +38,7 @@ export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
       email: "",
       password: "",
       confirmPassword: "",
+      acceptLegal: false,
     },
   });
 
@@ -142,6 +144,40 @@ export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
             error={errors.confirmPassword?.message}
             {...register("confirmPassword")}
           />
+
+          <div className="space-y-1.5">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm leading-relaxed text-muted-foreground">
+              <input
+                id={`${idPrefix}-acceptLegal`}
+                type="checkbox"
+                aria-invalid={Boolean(errors.acceptLegal)}
+                aria-describedby={errors.acceptLegal ? `${idPrefix}-acceptLegal-error` : undefined}
+                className="mt-1 h-4 w-4 shrink-0 rounded border border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                {...register("acceptLegal")}
+              />
+              <span>
+                I agree to the{" "}
+                <Link
+                  href="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-foreground underline underline-offset-2 hover:text-primary"
+                >
+                  Terms and Conditions
+                </Link>{" "}
+                and have read the{" "}
+                <Link
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-foreground underline underline-offset-2 hover:text-primary"
+                >
+                  Privacy Policy
+                </Link>
+              </span>
+            </label>
+            <FieldError id={`${idPrefix}-acceptLegal-error`} message={errors.acceptLegal?.message} />
+          </div>
 
           <AuthSubmitButton
             loading={isSubmitting}

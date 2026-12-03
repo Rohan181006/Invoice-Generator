@@ -63,5 +63,17 @@ export const companyPreferencesStepSchema = companyProfileBaseSchema.pick({
   defaultTerms: true,
 });
 
+export const onboardingProfileSchema = companyProfileSchema.safeExtend({
+  acceptDpa: z
+    .boolean()
+    .refine((val) => val === true, "You must accept the Data Processing Agreement to continue"),
+  dpaSignerName: z
+    .string()
+    .trim()
+    .min(2, "Enter the authorized signer's full name")
+    .max(120),
+});
+
 export type CompanyProfileInput = z.output<typeof companyProfileSchema>;
 export type CompanyProfileValues = z.output<typeof companyProfileBaseSchema>;
+export type OnboardingProfileValues = z.output<typeof onboardingProfileSchema>;

@@ -2,6 +2,7 @@
 
 import { AlertCircle, Check, CheckCircle2, Loader2, X, type LucideIcon } from "lucide-react";
 import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { PublicFooter } from "@/components/legal/public-footer";
 import { FieldError } from "@/components/ui/field-error";
 import { cn } from "@/lib/utils";
 
@@ -74,26 +75,29 @@ export function AuthLayout({
       </section>
 
       {/* Right column: centered form */}
-      <section className="flex items-center justify-center bg-[var(--auth-right-bg)] px-4 py-6 sm:px-8">
-        <div className="w-full max-w-[480px] lg:max-w-[560px]">
-          <div className="flex items-center justify-center gap-3">
-            <ProductLogoMark size="sm" />
-            <span className="text-[24px] font-semibold tracking-tight text-heading sm:text-[28px]">
-              Invoice Studio
-            </span>
-          </div>
+      <section className="flex flex-col justify-between bg-[var(--auth-right-bg)]">
+        <div className="flex flex-1 items-center justify-center px-4 py-6 sm:px-8">
+          <div className="w-full max-w-[480px] lg:max-w-[560px]">
+            <div className="flex items-center justify-center gap-3">
+              <ProductLogoMark size="sm" />
+              <span className="text-[24px] font-semibold tracking-tight text-heading sm:text-[28px]">
+                Invoice Studio
+              </span>
+            </div>
 
-          <div className="mt-4 text-center">
-            <h1 className="text-[30px] font-bold leading-tight tracking-tight text-heading sm:text-[36px]">
-              {title}
-            </h1>
-            <p className="mt-1.5 text-[15px] text-muted-foreground sm:text-[17px]">{subtitle}</p>
-          </div>
+            <div className="mt-4 text-center">
+              <h1 className="text-[30px] font-bold leading-tight tracking-tight text-heading sm:text-[36px]">
+                {title}
+              </h1>
+              <p className="mt-1.5 text-[15px] text-muted-foreground sm:text-[17px]">{subtitle}</p>
+            </div>
 
-          <div className="mt-6 rounded-[24px] border border-[var(--auth-card-border)] bg-[var(--auth-card-bg)] p-6 shadow-soft sm:p-10">
-            {children}
+            <div className="mt-6 rounded-[24px] border border-[var(--auth-card-border)] bg-[var(--auth-card-bg)] p-6 shadow-soft sm:p-10">
+              {children}
+            </div>
           </div>
         </div>
+        {!embedded && <PublicFooter compact />}
       </section>
     </div>
   );

@@ -16,6 +16,8 @@ export interface IUser {
   emailVerified?: Date;
   sessionVersion: number;
   onboardingComplete: boolean;
+  acceptedTermsVersion?: string;
+  acceptedPrivacyVersion?: string;
   role: Role;
   isActive: boolean;
   lastLoginAt?: Date;
@@ -56,6 +58,8 @@ const userSchema = new Schema<IUser>(
     emailVerified: { type: Date },
     sessionVersion: { type: Number, required: true, default: 0 },
     onboardingComplete: { type: Boolean, required: true, default: false },
+    acceptedTermsVersion: { type: String, default: "" },
+    acceptedPrivacyVersion: { type: String, default: "" },
     role: { type: String, enum: ROLES, required: true, default: "STAFF" },
     isActive: { type: Boolean, default: true },
     lastLoginAt: { type: Date },

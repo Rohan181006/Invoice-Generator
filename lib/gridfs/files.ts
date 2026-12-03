@@ -6,6 +6,7 @@ import type { TenantContext } from "@/lib/tenancy/types";
 
 export const TENANT_FILES_BUCKET = "tenant_files";
 export const INVOICE_PDFS_BUCKET = "invoice_pdfs";
+export const PRIVACY_EXPORTS_BUCKET = "privacy_exports";
 export const MAX_TENANT_FILE_SIZE = 2 * 1024 * 1024;
 export const ALLOWED_TENANT_FILE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
@@ -235,4 +236,103 @@ export async function deleteCachedInvoicePdfs(
       }),
     ),
   );
+}
+
+type PrivacyExportMetadata = {
+  userId: string;
+  tenantId?: string;
+  jobId: string;
+  contentType: string;
+};
+
+export async function savePrivacyExportFile(input: {
+  userId: string;
+  tenantId?: string;
+  jobId: string;
+  filename: string;
+  contentType: string;
+  buffer: Buffer;
+}): Promise<string> {
+  const bucket = await getBucket(PRIVACY_EXPORTS_BUCKET);
+  const id = new Types.ObjectId();
+  const metadata: PrivacyExportMetadata = {
+    userId: input.userId,
+    ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+    jobId: input.jobId,
+    contentType: input.contentType,
+  };
+  await new Promise<void>((resolve, reject) => {
+    const stream = bucket.openUploadStreamWithId(id, input.filename, {
+      metadata,
+      contentType: input.contentType,
+    });
+    stream.on("error", reject);
+    stream.on("finish", () => resolve());
+    stream.end(input.buffer);
+  });
+  return id.toString();
+}
+
+export async function readPrivacyExportFile(input: {
+  fileId: string;
+  userId: string;
+  tenantId?: string;
+}): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+  const db = await getDatabase();
+  const objectId = toObjectId(input.fileId, "fileId");
+  const doc = await db
+    .collection<{ _id: Types.ObjectId; filename: string; metadata?: PrivacyExportMetadata }>(
+      `${PRIVACY_EXPORTS_BUCKET}.files`,
+    )
+    .findOne({ _id: objectId });
+
+  if (!doc || doc.metadata?.userId !== input.userId) {
+    throw new NotFoundError("Export file not found");
+  }
+  if (doc.metadata.tenantId && input.tenantId && doc.metadata.tenantId !== input.tenantId) {
+    throw new NotFoundError("Export file not found");
+  }
+
+  const bucket = await getBucket(PRIVACY_EXPORTS_BUCKET);
+  const chunks: Buffer[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const stream = bucket.openDownloadStream(objectId);
+    stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    stream.on("error", reject);
+    stream.on("end", () => resolve());
+  });
+
+  return {
+    buffer: Buffer.concat(chunks),
+    filename: doc.filename,
+    contentType: doc.metadata?.contentType ?? "application/json",
+  };
+}
+
+export async function deletePrivacyExportFile(fileId: string): Promise<void> {
+  const objectId = toObjectId(fileId, "fileId");
+  const bucket = await getBucket(PRIVACY_EXPORTS_BUCKET);
+  await bucket.delete(objectId).catch(() => {
+    void 0;
+  });
+}
+
+export async function deleteAllTenantGridFsFiles(tenantId: string): Promise<number> {
+  const db = await getDatabase();
+  let deletedCount = 0;
+
+  for (const bucketName of [TENANT_FILES_BUCKET, INVOICE_PDFS_BUCKET, PRIVACY_EXPORTS_BUCKET]) {
+    const bucket = await getBucket(bucketName);
+    const docs = await db
+      .collection<{ _id: Types.ObjectId }>(`${bucketName}.files`)
+      .find({ "metadata.tenantId": tenantId }, { projection: { _id: 1 } })
+      .toArray();
+    for (const doc of docs) {
+      await bucket.delete(doc._id).catch(() => {
+        void 0;
+      });
+      deletedCount += 1;
+    }
+  }
+  return deletedCount;
 }

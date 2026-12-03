@@ -1,5 +1,6 @@
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
+import { getRequiredLegalVersions, recordLegalConsent } from "@/lib/legal/consent";
 import type { Role } from "@/lib/tenancy/types";
 import { UserModel } from "@/models/user.model";
 import { writeAuditLog } from "@/services/audit.service";
@@ -31,6 +32,8 @@ export type ResolvedGoogleUser = {
 export async function resolveGoogleUser(input: {
   profile?: GoogleOAuthProfile | null;
   providerAccountId?: string | null;
+  ip?: string;
+  userAgent?: string;
 }): Promise<ResolvedGoogleUser | null> {
   const profile = input.profile;
   const googleId = (input.providerAccountId || profile?.sub || "").trim();
@@ -94,6 +97,7 @@ export async function resolveGoogleUser(input: {
   }
 
   const displayName = (profile.name || "").trim() || email.split("@")[0] || "User";
+  const requiredVersions = getRequiredLegalVersions();
   const created = await UserModel.create({
     name: displayName,
     email,
@@ -103,9 +107,19 @@ export async function resolveGoogleUser(input: {
     emailVerified: new Date(),
     role: "OWNER",
     onboardingComplete: false,
+    acceptedTermsVersion: requiredVersions.terms,
+    acceptedPrivacyVersion: requiredVersions.privacy,
     sessionVersion: 0,
     isActive: true,
     lastLoginAt: new Date(),
+  });
+
+  await recordLegalConsent({
+    userId: created._id.toString(),
+    documents: ["terms", "privacy"],
+    method: "google",
+    ip: input.ip ?? "unknown",
+    userAgent: input.userAgent ?? "",
   });
 
   return {

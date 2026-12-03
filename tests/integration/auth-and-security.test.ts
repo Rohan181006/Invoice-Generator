@@ -64,6 +64,7 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
         email: "qa.owner@example.com",
         password: "Password1!",
         confirmPassword: "Password1!",
+        acceptLegal: true,
       }),
     );
     expect(res1.status).toBe(201);
@@ -75,6 +76,7 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
         email: "qa.owner@example.com",
         password: "Password1!",
         confirmPassword: "Password1!",
+        acceptLegal: true,
       }),
     );
     expect(res2.status).toBe(409);
@@ -86,6 +88,7 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
       name: "Alice",
       email: "alice@example.com",
       password: "Password1!",
+      acceptLegal: true,
     });
 
     const tUnknown0 = performance.now();
@@ -200,6 +203,7 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
       name: "Existing User",
       email: "linked@example.com",
       password: "Password1!",
+      acceptLegal: true,
     });
 
     expect(
@@ -237,6 +241,7 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
       name: "Owner",
       email: "owner@rbac.in",
       password: "Password1!",
+      acceptLegal: true,
     });
     const staff = await UserModel.create({
       tenantId: tenant._id,
