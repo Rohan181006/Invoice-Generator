@@ -5,6 +5,7 @@ import { dashboardTag, particularsTag, recipientsTag, safeRevalidateTag } from "
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { toRecipientDetail, toRecipientSummary, type RecipientDetail, type RecipientSummary } from "@/lib/recipients/serialize";
 import { NotFoundError } from "@/lib/errors";
+import { normalizePage, normalizePageSize } from "@/lib/pagination";
 import {
   buildTenantFilter,
   scopedCount,
@@ -66,8 +67,8 @@ export async function listRecipients(
   params: RecipientListParams,
 ): Promise<RecipientListResult> {
   await connectToDatabase();
-  const page = Math.max(1, Math.floor(params.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Math.floor(params.pageSize ?? 20)));
+  const page = normalizePage(params.page);
+  const pageSize = normalizePageSize(params.pageSize);
   const filter = buildRecipientFilter(ctx, params.search);
 
   const [documents, total] = await Promise.all([

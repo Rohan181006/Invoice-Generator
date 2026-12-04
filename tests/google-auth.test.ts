@@ -51,8 +51,16 @@ vi.mock("@/lib/auth/auth", () => ({
 
 vi.mock("@/models/user.model", () => ({
   UserModel: {
-    findOne: async (filter: Record<string, unknown>) =>
-      mem.users.find((u) => u.email === filter.email) ?? null,
+    findOne: (filter: Record<string, unknown>) => {
+      const user = mem.users.find((u) => u.email === filter.email) ?? null;
+      // Support both `await UserModel.findOne(...)` and `.select(...)` chains.
+      const query = {
+        select: () => query,
+        then: (onFulfilled: (value: StoredUser | null) => unknown, onRejected?: (reason: unknown) => unknown) =>
+          Promise.resolve(user).then(onFulfilled, onRejected),
+      };
+      return query;
+    },
     updateOne: async () => ({ modifiedCount: 1 }),
     findOneAndUpdate: (filter: Record<string, unknown>, update: Record<string, unknown>) => {
       const user =
@@ -66,6 +74,11 @@ vi.mock("@/models/user.model", () => ({
 
       if (user) {
         if (update.$set) Object.assign(user, update.$set as Partial<StoredUser>);
+        if (update.$unset) {
+          for (const key of Object.keys(update.$unset as Record<string, unknown>)) {
+            delete (user as Record<string, unknown>)[key];
+          }
+        }
         const addToSet = (update.$addToSet ?? {}) as Record<string, string>;
         if (addToSet.authProviders && !user.authProviders.includes(addToSet.authProviders)) {
           user.authProviders.push(addToSet.authProviders);
@@ -157,7 +170,9 @@ describe("Google OAuth account rules, onboarding, and tenant isolation", () => {
     expect(mem.users).toHaveLength(1);
     expect(mem.users[0]?.authProviders).toEqual(["credentials", "google"]);
     expect(mem.users[0]?.googleId).toBe("google-sub-owner");
-    expect(mem.users[0]?.passwordHash).toBe("$2a$12$existinghash");
+    // Pre-hijack defense: the first verified Google link revokes the password.
+    expect(mem.users[0]?.passwordHash).toBeUndefined();
+    expect(resolved?.sessionVersion).toBe(1);
   });
 
   it("creates a tenant-less User on first Google signup and forces /onboarding in middleware until company creation", async () => {

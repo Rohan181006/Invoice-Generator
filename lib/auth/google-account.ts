@@ -48,7 +48,7 @@ export async function resolveGoogleUser(input: {
 
   await connectToDatabase();
 
-  const existing = await UserModel.findOne({ email });
+  const existing = await UserModel.findOne({ email }).select("+passwordHash");
   if (existing) {
     if (!existing.isActive) {
       return null;
@@ -57,6 +57,16 @@ export async function resolveGoogleUser(input: {
     if (existing.googleId && existing.googleId !== googleId) {
       return null;
     }
+
+    // Account pre-hijacking defense: an attacker can register a victim's email
+    // with a password before the victim first uses Google. Google has verified
+    // this email, so the Google identity is the legitimate owner. On the first
+    // Google link, drop any previously set password and invalidate existing
+    // sessions so the squatter loses access.
+    const revokeUnverifiedCredentials = !existing.googleId && Boolean(existing.passwordHash);
+    const nextSessionVersion = revokeUnverifiedCredentials
+      ? (existing.sessionVersion ?? 0) + 1
+      : undefined;
 
     const updated = await UserModel.findOneAndUpdate(
       { _id: existing._id },
@@ -67,7 +77,9 @@ export async function resolveGoogleUser(input: {
           lastLoginAt: new Date(),
           ...(existing.emailVerified ? {} : { emailVerified: new Date() }),
           ...(existing.avatarUrl || !profile.picture ? {} : { avatarUrl: profile.picture }),
+          ...(nextSessionVersion === undefined ? {} : { sessionVersion: nextSessionVersion }),
         },
+        ...(revokeUnverifiedCredentials ? { $unset: { passwordHash: 1 } } : {}),
       },
       { new: true },
     ).lean();
@@ -83,6 +95,7 @@ export async function resolveGoogleUser(input: {
         action: "GOOGLE_LINK_OR_LOGIN",
         entity: "User",
         entityId: doc._id.toString(),
+        metadata: { credentialsRevoked: revokeUnverifiedCredentials },
       });
     }
 

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { apiError, validationIssues } from "@/lib/api/handler";
 import { readJsonBody } from "@/lib/api/json";
 import { assertSameOrigin } from "@/lib/auth/request-security";
+import { parsePaginationNumber } from "@/lib/pagination";
 import { ServerTimingCollector } from "@/lib/perf/timing";
 import { getTenantContext, requireRole } from "@/lib/tenancy/context";
 import {
@@ -34,8 +35,8 @@ export async function GET(request: NextRequest) {
         recipientId: params.get("recipientId") ?? undefined,
         from: params.get("from") ?? undefined,
         to: params.get("to") ?? undefined,
-        page: Number(params.get("page") ?? 1),
-        pageSize: Number(params.get("pageSize") ?? 10),
+        page: parsePaginationNumber(params.get("page"), 1),
+        pageSize: parsePaginationNumber(params.get("pageSize"), 10),
       }),
     );
     return NextResponse.json(result, {

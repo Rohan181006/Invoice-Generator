@@ -1,4 +1,5 @@
 import type { Browser, Page } from "playwright";
+import { ServiceUnavailableError } from "@/lib/errors";
 
 type PdfJobOptions = {
   headerTemplate: string;
@@ -6,6 +7,9 @@ type PdfJobOptions = {
 };
 
 const MAX_CONCURRENT_PDF_JOBS = 4;
+// Bound the wait queue so an authenticated user cannot exhaust memory by
+// enqueuing unlimited renders faster than Chromium can drain them.
+const MAX_QUEUED_PDF_JOBS = 32;
 
 const globalForPdf = globalThis as typeof globalThis & {
   __pdfBrowser?: Browser;
@@ -20,8 +24,13 @@ async function acquireSlot(): Promise<void> {
     globalForPdf.__pdfActiveJobs = active + 1;
     return;
   }
+  const queue = globalForPdf.__pdfQueue ?? [];
+  if (queue.length >= MAX_QUEUED_PDF_JOBS) {
+    throw new ServiceUnavailableError(
+      "PDF rendering is busy. Please try again in a few moments.",
+    );
+  }
   await new Promise<void>((resolve) => {
-    const queue = globalForPdf.__pdfQueue ?? [];
     queue.push(() => {
       globalForPdf.__pdfActiveJobs = (globalForPdf.__pdfActiveJobs ?? 0) + 1;
       resolve();

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError } from "@/lib/api/handler";
+import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { connectToDatabase } from "@/lib/db/mongoose";
-import { NotFoundError } from "@/lib/errors";
+import { NotFoundError, ServiceUnavailableError } from "@/lib/errors";
 import { getCachedInvoicePdf, saveCachedInvoicePdf } from "@/lib/gridfs/files";
 import { buildPdfFooterTemplate, buildPdfHeaderTemplate } from "@/lib/invoices/pdf-templates";
 import { renderInvoicePdfFromUrl } from "@/lib/pdf/browser";
@@ -62,6 +63,22 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       }
     }
 
+    // Rendering is the expensive path (Chromium). Cached PDFs above stay cheap,
+    // so only throttle actual renders per user.
+    const pdfRateLimit = checkRateLimit(`invoice-pdf-render:${ctx.userId}`, {
+      limit: 30,
+      windowMs: 60 * 1000,
+    });
+    if (!pdfRateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many PDF renders. Please try again shortly." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(pdfRateLimit.retryAfterSeconds) },
+        },
+      );
+    }
+
     const model = await timing.measure("db_print_model", () => getInvoicePrintModel(ctx, id));
     const token = signPdfRenderToken(ctx, id);
     const renderUrl = new URL(`/pdf-render/${id}`, request.nextUrl.origin);
@@ -94,6 +111,12 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       },
     });
   } catch (error) {
+    if (error instanceof ServiceUnavailableError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 503, headers: { "Retry-After": "5" } },
+      );
+    }
     if (isBrowserMissing(error)) {
       return NextResponse.json(
         { error: "PDF browser is not installed. Run: npx playwright install chromium" },

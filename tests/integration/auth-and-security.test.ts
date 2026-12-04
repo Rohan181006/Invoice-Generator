@@ -216,6 +216,14 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
     expect(linked?.tenantId).toBe(tenant._id.toString());
     expect(await UserModel.countDocuments({ email: "linked@example.com" })).toBe(1);
 
+    // Pre-hijack defense: verifying the email via Google revokes any password
+    // and existing sessions created before the link (e.g. by an email squatter).
+    const linkedDoc = await UserModel.findOne({ email: "linked@example.com" })
+      .select("+passwordHash")
+      .lean();
+    expect(linkedDoc?.passwordHash).toBeUndefined();
+    expect(linked?.sessionVersion).toBe(1);
+
     const newGoogle = await resolveGoogleUser({
       providerAccountId: "sub-brandnew",
       profile: { email: "brandnew@gmail.com", email_verified: true, name: "New Google", sub: "sub-brandnew" },

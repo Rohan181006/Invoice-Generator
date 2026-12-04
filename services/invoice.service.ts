@@ -5,6 +5,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { toInvoiceDraft, toInvoiceParticularFormValue } from "@/lib/gst/invoice-mapper";
 import { toInvoiceDetail, toInvoiceSummary, type InvoiceDetail, type InvoiceSummary } from "@/lib/invoices/serialize";
 import { deleteCachedInvoicePdfs } from "@/lib/gridfs/files";
+import { normalizePage, normalizePageSize } from "@/lib/pagination";
 import {
   buildTenantFilter,
   scopedCount,
@@ -307,8 +308,8 @@ export async function listInvoices(
   params: InvoiceListParams,
 ): Promise<InvoiceListResult> {
   await connectToDatabase();
-  const page = Math.max(1, Math.floor(params.page ?? 1));
-  const pageSize = Math.min(100, Math.max(1, Math.floor(params.pageSize ?? 20)));
+  const page = normalizePage(params.page);
+  const pageSize = normalizePageSize(params.pageSize);
   const filter = buildInvoiceFilter(ctx, params);
 
   const [documents, total] = await Promise.all([
