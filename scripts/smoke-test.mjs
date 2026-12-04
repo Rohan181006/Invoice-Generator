@@ -119,8 +119,8 @@ async function main() {
       headers: { Origin: BASE_URL },
       data: {
         amountRupees: grandTotalPaise / 100,
-        paymentDate: today,
-        mode: "BANK_TRANSFER",
+        paidAt: today,
+        mode: "NEFT",
         reference: tag,
       },
     });
