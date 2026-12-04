@@ -122,6 +122,22 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     );
   }
 
+  const smtpParts = [
+    Boolean(parsed.data.SMTP_HOST),
+    Boolean(parsed.data.SMTP_USER),
+    Boolean(parsed.data.SMTP_PASS),
+  ];
+  if (smtpParts.some(Boolean) && !smtpParts.every(Boolean)) {
+    throw new Error(
+      "Invalid server environment configuration:\n  - SMTP_HOST, SMTP_USER, and SMTP_PASS must all be set together when configuring SMTP",
+    );
+  }
+  if (hasPlaceholderValue(parsed.data.SMTP_PASS) || hasPlaceholderValue(parsed.data.SMTP_USER)) {
+    throw new Error(
+      "Invalid server environment configuration:\n  - SMTP credentials still contain a placeholder value",
+    );
+  }
+
   if (parsed.data.DEPLOYMENT_MODE === "PRIVATE") {
     const emails = getAllowedEmails(env);
     if (emails.length === 0) {

@@ -42,6 +42,17 @@ describe("Deployment mode, allowlist, env Zod validation, and maintenance switch
         NODE_ENV: "production",
         MONGODB_URI: "mongodb://127.0.0.1:27017/invoice-saas",
         AUTH_SECRET: "a-sufficiently-long-production-secret-1234",
+        SMTP_HOST: "smtp.resend.com",
+        SMTP_USER: "",
+        SMTP_PASS: "",
+      } as unknown as NodeJS.ProcessEnv),
+    ).toThrow(/SMTP_HOST/i);
+
+    expect(() =>
+      validateServerEnv({
+        NODE_ENV: "production",
+        MONGODB_URI: "mongodb://127.0.0.1:27017/invoice-saas",
+        AUTH_SECRET: "a-sufficiently-long-production-secret-1234",
         DEPLOYMENT_MODE: "PRIVATE",
         ALLOWED_EMAILS: "owner@company.in, staff@company.in",
       } as unknown as NodeJS.ProcessEnv),

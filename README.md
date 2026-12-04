@@ -65,6 +65,13 @@ Do **not** use personal Gmail SMTP in production (strict sending quotas and high
 2. **DKIM (`CNAME` / `TXT`):** Publish the 2048-bit selector records provided by your ESP.
 3. **DMARC (`TXT _dmarc`):** Start with `v=DMARC1; p=quarantine; rua=mailto:postmaster@yourdomain.com; pct=100` and move to `p=reject` once aligned.
 
+Verify live SMTP connection & credentials anytime:
+```bash
+npm run smtp:verify
+# Optional test dispatch:
+npm run smtp:verify -- --to=you@yourdomain.com
+```
+
 ---
 
 ## 5. Production Deployment (Docker Standalone + Playwright)

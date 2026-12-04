@@ -29,6 +29,12 @@ import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import { writeAuditLog } from "./audit.service";
 
+function resolvedSupportContact(): string {
+  return LEGAL_PLACEHOLDERS.SUPPORT_EMAIL.includes("[[")
+    ? process.env.EMAIL_FROM?.trim() || "your workspace administrator"
+    : LEGAL_PLACEHOLDERS.SUPPORT_EMAIL;
+}
+
 function escapeCsvCell(value: unknown): string {
   const str = String(value ?? "");
   const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
@@ -202,10 +208,11 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
     await job.save();
 
     const downloadLink = `${appOrigin()}/api/privacy/exports/${job._id.toString()}`;
+    const supportContact = resolvedSupportContact();
     sendEmailAsync({
       to: user.email,
       subject: "Your Invoice Studio data export is ready (valid for 24 hours)",
-      text: `Hello ${user.name},\n\nYour requested data export is ready.\nDownload it within 24 hours: ${downloadLink}\n\nIf you did not request this export, contact ${LEGAL_PLACEHOLDERS.SUPPORT_EMAIL}.`,
+      text: `Hello ${user.name},\n\nYour requested data export is ready.\nDownload it within 24 hours: ${downloadLink}\n\nIf you did not request this export, contact ${supportContact}.`,
       html: `<p>Hello ${escapeHtmlText(user.name)},</p><p>Your requested Invoice Studio data export is ready.</p><p><a href="${escapeHtmlText(downloadLink)}">Download data export</a> (valid for 24 hours).</p>`,
     });
   } catch (error) {
@@ -342,10 +349,11 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
   await job.save();
 
   if (user?.email) {
+    const supportContact = resolvedSupportContact();
     sendEmailAsync({
       to: user.email,
       subject: "Invoice Studio deletion request completed",
-      text: `Hello ${user.name || ""},\n\nYour ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been processed and completed.\n\nSupport: ${LEGAL_PLACEHOLDERS.SUPPORT_EMAIL}`,
+      text: `Hello ${user.name || ""},\n\nYour ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been processed and completed.\n\nSupport: ${supportContact}`,
       html: `<p>Hello ${escapeHtmlText(user.name || "")},</p><p>Your Invoice Studio ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been completed.</p>`,
     });
   }

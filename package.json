@@ -20,6 +20,7 @@
     "seed": "tsx scripts/seed.ts",
     "db:ensure-indexes": "tsx scripts/ensure-indexes.ts",
     "migrate:cleanup": "tsx scripts/migrate-release-cleanup.ts",
+    "smtp:verify": "tsx scripts/verify-smtp.ts",
     "smoke": "node scripts/smoke-test.mjs"
   },
   "dependencies": {

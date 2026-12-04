@@ -11,6 +11,7 @@ export type SendEmailInput = {
 type EmailSendHook = (message: SendEmailInput) => Promise<void> | void;
 
 let cachedTransporter: Transporter | null = null;
+let cachedTransporterKey = "";
 let testEmailHook: EmailSendHook | null = null;
 
 export function setEmailHookForTest(hook: EmailSendHook | null): void {
@@ -35,20 +36,41 @@ export function shouldExposeDevResetCode(env: NodeJS.ProcessEnv = process.env): 
 }
 
 function getTransporter(): Transporter {
-  if (cachedTransporter) {
+  const host = process.env.SMTP_HOST?.trim() || "";
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = process.env.SMTP_USER?.trim() || "";
+  const pass = process.env.SMTP_PASS || "";
+  const key = `${host}:${port}:${user}`;
+
+  if (cachedTransporter && cachedTransporterKey === key) {
     return cachedTransporter;
   }
-  const port = Number(process.env.SMTP_PORT || 587);
+
   cachedTransporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host,
     port,
     secure: port === 465,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
+    auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
+  cachedTransporterKey = key;
   return cachedTransporter;
+}
+
+export async function verifySmtpConnection(): Promise<boolean> {
+  if (!isSmtpConfigured()) {
+    return false;
+  }
+  try {
+    await getTransporter().verify();
+    return true;
+  } catch (error) {
+    cachedTransporter = null;
+    cachedTransporterKey = "";
+    throw error;
+  }
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<void> {
@@ -71,13 +93,19 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
     process.env.EMAIL_FROM?.trim() ||
     process.env.SMTP_USER?.trim() ||
     "no-reply@invoicestudio.local";
-  await getTransporter().sendMail({
-    from,
-    to: input.to,
-    subject: input.subject,
-    text: input.text,
-    html: input.html,
-  });
+  try {
+    await getTransporter().sendMail({
+      from,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+    });
+  } catch (error) {
+    cachedTransporter = null;
+    cachedTransporterKey = "";
+    throw error;
+  }
 }
 
 export function sendEmailAsync(input: SendEmailInput): void {
