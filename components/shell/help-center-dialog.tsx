@@ -36,13 +36,16 @@ export function HelpCenterDialog({
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Legal &amp; Privacy
           </p>
-          <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+          <div
+            style={{ columnGap: "1rem", rowGap: "0.5rem" }}
+            className="flex flex-wrap gap-x-4 gap-y-2"
+          >
             {HELP_LEGAL_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => onOpenChange(false)}
-                className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-heading hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-block whitespace-nowrap px-1 py-0.5 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-heading hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {item.label}
               </Link>

@@ -34,7 +34,13 @@ export function PublicFooter({
           : "no-print border-t border-border bg-panel/50 px-6 py-8 text-sm text-muted-foreground"
       }
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        className={
+          compact
+            ? "mx-auto flex max-w-6xl flex-col gap-3"
+            : "mx-auto flex max-w-6xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"
+        }
+      >
         <div className="space-y-1">
           <p className="font-medium text-heading">
             Invoice Studio{internalOnly ? " · Internal use only" : ""}
@@ -44,12 +50,16 @@ export function PublicFooter({
           </p>
         </div>
 
-        <nav aria-label="Legal navigation" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <nav
+          aria-label="Legal navigation"
+          style={{ columnGap: "1rem", rowGap: "0.5rem" }}
+          className="flex flex-wrap items-center gap-x-4 gap-y-2"
+        >
           {FOOTER_LINKS.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-heading hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-block whitespace-nowrap px-1 py-0.5 text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-heading hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {item.label}
             </Link>
@@ -57,7 +67,7 @@ export function PublicFooter({
           <button
             type="button"
             onClick={openCookiePreferencesModal}
-            className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-heading hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-block whitespace-nowrap px-1 py-0.5 text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-heading hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Manage cookies
           </button>

@@ -27,9 +27,12 @@ describe("Legal documents, placeholders, build check, and masking", () => {
   });
 
   it("detects remaining [[...]] placeholders and fails assertNoLegalPlaceholders", () => {
-    const sample = substituteLegalPlaceholders("Entity: {{COMPANY_LEGAL_NAME}}, City: {{GOVERNING_COURT_CITY}}");
+    expect(LEGAL_PLACEHOLDERS.COMPANY_LEGAL_NAME).toBe("Rohan Vujjini");
+    expect(LEGAL_PLACEHOLDERS.SUPPORT_EMAIL).toBe("vujjinirohan@gmail.com");
+
+    const sample = substituteLegalPlaceholders("Address: {{REGISTERED_ADDRESS}}, City: {{GOVERNING_COURT_CITY}}");
     expect(findRemainingPlaceholders(sample)).toEqual([
-      "[[COMPANY_LEGAL_NAME]]",
+      "[[REGISTERED_ADDRESS]]",
       "[[GOVERNING_COURT_CITY]]",
     ]);
 
@@ -37,9 +40,9 @@ describe("Legal documents, placeholders, build check, and masking", () => {
       assertNoLegalPlaceholders([{ label: "terms", content: sample }]),
     ).toThrow(/Unresolved legal placeholders detected/);
 
-    const resolved = substituteLegalPlaceholders("Entity: {{COMPANY_LEGAL_NAME}}", {
+    const resolved = substituteLegalPlaceholders("Entity: {{COMPANY_LEGAL_NAME}}, City: {{GOVERNING_COURT_CITY}}", {
       ...LEGAL_PLACEHOLDERS,
-      COMPANY_LEGAL_NAME: "SR International Pvt Ltd",
+      GOVERNING_COURT_CITY: "Hyderabad",
     });
     expect(findRemainingPlaceholders(resolved)).toEqual([]);
     expect(() =>
