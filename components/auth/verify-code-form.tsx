@@ -34,12 +34,15 @@ function VerifyCodeInner({
   const idPrefix = useId();
 
   const email = (embedded ? demoEmail : searchParams.get("email") || "").trim().toLowerCase();
+  const initialDevCode = embedded ? null : searchParams.get("devCode");
   const [digits, setDigits] = useState<string[]>(["", "", "", "", "", ""]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendToast, setResendToast] = useState<string | null>(null);
+  const [resendDevCode, setResendDevCode] = useState<string | null>(null);
+  const devCode = resendDevCode ?? initialDevCode;
   const [countdown, setCountdown] = useState(embedded ? 60 : 60);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -195,11 +198,16 @@ function VerifyCodeInner({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      const payload = (await response.json()) as { error?: string; message?: string };
+      const payload = (await response.json()) as {
+        error?: string;
+        message?: string;
+        devCode?: string;
+      };
       if (!response.ok) {
         triggerCodeError(payload.error ?? "Unable to resend code");
         return;
       }
+      setResendDevCode(payload.devCode ?? null);
       setCountdown(60);
       setResendToast(payload.message ?? "If an account exists, we've sent a code");
     } finally {
@@ -219,6 +227,19 @@ function VerifyCodeInner({
         onDismiss={() => setResendToast(null)}
         embedded={embedded}
       />
+
+      {devCode && (
+        <div
+          role="status"
+          className="rounded-[14px] border border-dashed border-input bg-panel px-4 py-3 text-sm text-muted-foreground"
+        >
+          <p className="font-semibold text-heading">Development mode</p>
+          <p className="mt-1">
+            SMTP is not configured, so no email was sent. Use code{" "}
+            <strong className="font-mono text-base tracking-[0.2em] text-heading">{devCode}</strong>.
+          </p>
+        </div>
+      )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5" noValidate>
         <div className="space-y-2.5">

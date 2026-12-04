@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { after } from "next/server";
 
 export type SendEmailInput = {
   to: string;
@@ -16,12 +17,21 @@ export function setEmailHookForTest(hook: EmailSendHook | null): void {
   testEmailHook = hook;
 }
 
-export function isSmtpConfigured(): boolean {
+export function isSmtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
-    process.env.SMTP_HOST?.trim() &&
-      process.env.SMTP_USER?.trim() &&
-      process.env.SMTP_PASS?.trim(),
+    env.SMTP_HOST?.trim() &&
+      env.SMTP_USER?.trim() &&
+      env.SMTP_PASS?.trim(),
   );
+}
+
+/**
+ * Development-only fallback: when no SMTP transport is available, the reset
+ * code cannot be emailed. Returning it to the local UI is safe because this is
+ * explicitly gated to NODE_ENV=development (never `next start`/production).
+ */
+export function shouldExposeDevResetCode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === "development" && !isSmtpConfigured(env);
 }
 
 function getTransporter(): Transporter {
@@ -71,7 +81,16 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
 }
 
 export function sendEmailAsync(input: SendEmailInput): void {
-  void sendEmail(input).catch((error) => {
+  const task = sendEmail(input).catch((error) => {
     console.error("Background email dispatch failed", error);
   });
+
+  // Register with the request lifecycle so serverless platforms keep the
+  // invocation alive until delivery finishes. Outside a request (tests or
+  // scripts) `after` throws, and the promise runs normally instead.
+  try {
+    after(task);
+  } catch {
+    void task;
+  }
 }

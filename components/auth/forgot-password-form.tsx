@@ -40,12 +40,18 @@ export function ForgotPasswordForm({ embedded = false }: { embedded?: boolean })
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(values),
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as { error?: string; devCode?: string };
       if (!response.ok) {
         throw new Error(payload.error ?? "Unable to send verification code");
       }
 
-      router.push(`/verify-code?email=${encodeURIComponent(values.email)}`);
+      // Local development without SMTP: the server returns the code so the
+      // verify page can display it instead of leaving the user stuck.
+      const params = new URLSearchParams({ email: values.email });
+      if (payload.devCode) {
+        params.set("devCode", payload.devCode);
+      }
+      router.push(`/verify-code?${params.toString()}`);
     } catch (error) {
       setServerError(error instanceof Error ? error.message : "Something went wrong");
     }

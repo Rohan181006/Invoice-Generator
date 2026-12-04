@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import { connectToDatabase } from "@/lib/db/mongoose";
-import { sendEmailAsync } from "@/lib/email";
+import { sendEmailAsync, shouldExposeDevResetCode } from "@/lib/email";
 import {
   passwordChangedEmailTemplate,
   verificationCodeEmailTemplate,
@@ -77,6 +77,11 @@ export type RequestResetOutcome = {
   message: string;
   dispatched: boolean;
   reason?: "UNKNOWN_USER" | "COOLDOWN" | "HOURLY_LIMIT";
+  /**
+   * Only populated in local development when SMTP is not configured, so the
+   * verify page can display the code instead of leaving the user stuck.
+   */
+  devCode?: string;
 };
 
 const GENERIC_REQUEST_MESSAGE = "If an account exists, we've sent a code";
@@ -170,6 +175,7 @@ export async function requestPasswordReset(input: {
     ok: true,
     message: GENERIC_REQUEST_MESSAGE,
     dispatched: true,
+    ...(shouldExposeDevResetCode() ? { devCode: code } : {}),
   };
 }
 

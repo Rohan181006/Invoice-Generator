@@ -42,6 +42,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       message: outcome.message,
+      ...(outcome.devCode ? { devCode: outcome.devCode } : {}),
     });
   } catch (error) {
     if (error instanceof AppError) {

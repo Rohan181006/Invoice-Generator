@@ -50,7 +50,7 @@ All required environment variables are validated at server startup via Zod (`lib
 | `AUTH_URL` | Prod recommended | Canonical origin (`https://invoices.yourdomain.com`). Enables `Secure` cookies on `https://`. |
 | `NEXT_PUBLIC_APP_URL` | No | Public app base URL for links inside export/reset emails. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | If using Google login | Must both be set together. Redirect URI: `<AUTH_URL>/api/auth/callback/google`. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Prod recommended | Transactional email transport (if omitted in dev, emails log to stdout; throws in prod if triggered). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Yes in production | Transactional email transport used by password reset and privacy notifications. If omitted in local development, emails log to stdout and the password-reset code is shown on the verify page. Production requires SMTP for password reset to deliver codes. |
 | `ALLOW_LEGAL_PLACEHOLDERS` | No | Set `1` only for pre-launch staging builds in `PUBLIC` mode. |
 | `NEXT_PUBLIC_ANALYTICS_ENABLED` | No | Set `true` only if an optional analytics provider is configured. |
 | `PERF_LOG`, `ANALYZE` | No | Diagnostic server-timing logs (`PERF_LOG=true`) or webpack/bundle analyzer (`ANALYZE=true`). |
