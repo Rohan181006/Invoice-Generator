@@ -255,7 +255,7 @@ export function PrivacySettingsClient({ initialState }: { initialState: PrivacyS
             Deletes database records, GridFS uploads, cached PDFs, and active sessions. Certain
             statutory GST tax records may require retention under applicable law — export your data
             first before deleting. Grace period: {LEGAL_PLACEHOLDERS.ACCOUNT_CLOSURE_RETENTION_DAYS}{" "}
-            days (immediate deletion runs when confirmed here).
+            day (immediate deletion runs when confirmed here and completes within 1 day).
           </CardDescription>
         </CardHeader>
         <CardContent>

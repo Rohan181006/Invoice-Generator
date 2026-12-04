@@ -400,12 +400,11 @@ export async function requestAccountOrTenantDeletion(
     }
   }
 
+  // Enforce deletion within 1 day of the request. Immediate execution is the
+  // default; if deferred, cap the schedule to the 1-day grace window.
   const executeNow = input.executeImmediately !== false;
-  const scheduledFor = executeNow
-    ? new Date()
-    : new Date(
-        Date.now() + LEGAL_OPERATIONAL_DEFAULTS.accountDeletionGraceDays * 24 * 60 * 60 * 1000,
-      );
+  const maxGraceMs = LEGAL_OPERATIONAL_DEFAULTS.accountDeletionGraceDays * 24 * 60 * 60 * 1000;
+  const scheduledFor = executeNow ? new Date() : new Date(Date.now() + maxGraceMs);
 
   const job = await PrivacyJobModel.create({
     userId: toObjectId(ctx.userId, "userId"),

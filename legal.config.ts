@@ -11,9 +11,9 @@ export const LEGAL_PLACEHOLDERS = {
   REGISTERED_ADDRESS: "[[REGISTERED_ADDRESS]]",
   CIN_OR_REG_NO: "[[CIN_OR_REG_NO]]",
   SUPPORT_EMAIL: "vujjinirohan@gmail.com",
-  GRIEVANCE_OFFICER_NAME_AND_EMAIL: "[[GRIEVANCE_OFFICER_NAME_AND_EMAIL]]",
-  GRIEVANCE_EMAIL: "[[GRIEVANCE_EMAIL]]",
-  SECURITY_EMAIL: "[[SECURITY_EMAIL]]",
+  GRIEVANCE_OFFICER_NAME_AND_EMAIL: "Rohan Vujjini (vujjinirohan@gmail.com)",
+  GRIEVANCE_EMAIL: "vujjinirohan@gmail.com",
+  SECURITY_EMAIL: "vujjinirohan@gmail.com",
   HOSTING_REGION: "[[HOSTING_REGION]]",
   HOST: "[[HOST]]",
   REGION: "[[REGION]]",
@@ -26,7 +26,7 @@ export const LEGAL_PLACEHOLDERS = {
   PLAN_AND_PRICING_OR_FREE: "[[PLAN_AND_PRICING_OR_FREE]]",
   CONFIRM_WITH_LAWYER: "[[CONFIRM_WITH_LAWYER]]",
   LAWYER_TO_CHOOSE: "[[LAWYER_TO_CHOOSE]]",
-  ACCOUNT_CLOSURE_RETENTION_DAYS: "[[N]]",
+  ACCOUNT_CLOSURE_RETENTION_DAYS: "1",
   LOG_RETENTION_DAYS: "[[N]]",
   DATA_REQUEST_RESPONSE_DAYS: "[[N]]",
   DPA_ASSIST_DAYS: "[[N]]",
@@ -132,7 +132,8 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentSlug, LegalDocumentMeta> = {
  * retention numbers replace [[N]] in legal.config.ts.
  */
 export const LEGAL_OPERATIONAL_DEFAULTS = {
-  accountDeletionGraceDays: 30,
+  // Account/workspace deletion is scheduled to complete within 1 day of request.
+  accountDeletionGraceDays: 1,
   privacyExportTtlHours: 24,
   auditLogRetentionDays: 365,
   softDeletedRetentionDays: 30,
