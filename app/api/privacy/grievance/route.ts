@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiError } from "@/lib/api/handler";
 import { readJsonBody } from "@/lib/api/json";
+import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { assertSameOrigin } from "@/lib/auth/request-security";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { submitGrievance } from "@/services/privacy.service";
@@ -15,6 +16,17 @@ export async function POST(request: Request) {
   try {
     await assertSameOrigin();
     const ctx = await getTenantContext();
+    const rateLimit = checkRateLimit(`privacy-grievance:${ctx.userId}`, {
+      limit: 10,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many grievance submissions. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(rateLimit.retryAfterSeconds) } },
+      );
+    }
+
     const parsed = grievanceSchema.safeParse(await readJsonBody<unknown>(request));
     if (!parsed.success) {
       return NextResponse.json(

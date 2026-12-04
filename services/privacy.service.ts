@@ -44,6 +44,19 @@ function toCsv(headers: string[], rows: unknown[][]): string {
   return [headerLine, ...dataLines].join("\n");
 }
 
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function singleLine(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
 function appOrigin(): string {
   return process.env.NEXT_PUBLIC_APP_URL?.trim() || process.env.AUTH_URL?.trim() || "http://localhost:3000";
 }
@@ -193,7 +206,7 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       to: user.email,
       subject: "Your Invoice Studio data export is ready (valid for 24 hours)",
       text: `Hello ${user.name},\n\nYour requested data export is ready.\nDownload it within 24 hours: ${downloadLink}\n\nIf you did not request this export, contact ${LEGAL_PLACEHOLDERS.SUPPORT_EMAIL}.`,
-      html: `<p>Hello ${user.name},</p><p>Your requested Invoice Studio data export is ready.</p><p><a href="${downloadLink}">Download data export</a> (valid for 24 hours).</p>`,
+      html: `<p>Hello ${escapeHtmlText(user.name)},</p><p>Your requested Invoice Studio data export is ready.</p><p><a href="${escapeHtmlText(downloadLink)}">Download data export</a> (valid for 24 hours).</p>`,
     });
   } catch (error) {
     job.status = "FAILED";
@@ -333,7 +346,7 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
       to: user.email,
       subject: "Invoice Studio deletion request completed",
       text: `Hello ${user.name || ""},\n\nYour ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been processed and completed.\n\nSupport: ${LEGAL_PLACEHOLDERS.SUPPORT_EMAIL}`,
-      html: `<p>Hello ${user.name || ""},</p><p>Your Invoice Studio ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been completed.</p>`,
+      html: `<p>Hello ${escapeHtmlText(user.name || "")},</p><p>Your Invoice Studio ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been completed.</p>`,
     });
   }
 }
@@ -450,9 +463,9 @@ export async function submitGrievance(
   ) {
     sendEmailAsync({
       to: LEGAL_PLACEHOLDERS.GRIEVANCE_EMAIL,
-      subject: `[Privacy Grievance ${referenceCode}] ${input.subject.trim()}`,
-      text: `Reference: ${referenceCode}\nFrom: ${user.name} <${user.email}>\nTenant ID: ${ctx.tenantId}\n\n${input.message.trim()}`,
-      html: `<p><strong>Reference:</strong> ${referenceCode}</p><p><strong>From:</strong> ${user.name} (${user.email})</p><p>${input.message.trim()}</p>`,
+      subject: `[Privacy Grievance ${referenceCode}] ${singleLine(input.subject)}`,
+      text: `Reference: ${referenceCode}\nFrom: ${singleLine(user.name)} <${user.email}>\nTenant ID: ${ctx.tenantId}\n\n${input.message.trim()}`,
+      html: `<p><strong>Reference:</strong> ${escapeHtmlText(referenceCode)}</p><p><strong>From:</strong> ${escapeHtmlText(user.name)} (${escapeHtmlText(user.email)})</p><p>${escapeHtmlText(input.message.trim()).replace(/\n/g, "<br>")}</p>`,
     });
   }
 
