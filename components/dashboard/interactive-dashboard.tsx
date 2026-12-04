@@ -80,8 +80,7 @@ export function InteractiveDashboard({
         <div>
           <h1 className="text-2xl font-semibold">Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Interactive workspace — hover cards or press{" "}
-            <kbd className="rounded border px-1.5 py-0.5 text-xs">Ctrl+K</kbd> to jump anywhere.
+            Overview of your billing activity, recipients, and recent GST invoices.
           </p>
         </div>
         <Button asChild className="group">
