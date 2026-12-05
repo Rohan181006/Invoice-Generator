@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = process.cwd();
-const PLACEHOLDER_REGEX = /\[\[[A-Z0-9_]+\]\]/g;
+const PLACEHOLDER_REGEX =
+  /\[\[[A-Z0-9_]+\]\]|\{\{[A-Z0-9_]+\}\}/g;
 
 export function scanLegalPlaceholders(rootDir = ROOT) {
   const issues = [];

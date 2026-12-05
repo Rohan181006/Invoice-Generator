@@ -8,31 +8,65 @@
 
 export const LEGAL_PLACEHOLDERS = {
   COMPANY_LEGAL_NAME: "Rohan Vujjini",
-  REGISTERED_ADDRESS: "Hyderabad, Telangana, India",
-  CIN_OR_REG_NO: "Not applicable (individual proprietor)",
+
+  REGISTERED_ADDRESS:
+    "Hyderabad, Telangana, India (correspondence location; not a registered office)",
+
+  CIN_OR_REG_NO:
+    "Not applicable – individual, not an incorporated company",
+
   SUPPORT_EMAIL: "vujjinirohan@gmail.com",
-  GRIEVANCE_OFFICER_NAME_AND_EMAIL: "Rohan Vujjini (vujjinirohan@gmail.com)",
+
+  GRIEVANCE_OFFICER_NAME_AND_EMAIL:
+    "Rohan Vujjini (vujjinirohan@gmail.com)",
+
   GRIEVANCE_EMAIL: "vujjinirohan@gmail.com",
   SECURITY_EMAIL: "vujjinirohan@gmail.com",
-  HOSTING_REGION: "United States (Vercel iad1, Washington, D.C.)",
-  HOST: "Vercel Inc.",
-  REGION: "MongoDB Atlas cloud region configured for the production cluster",
-  EMAIL_PROVIDER: "Resend",
-  ERROR_MONITORING: "None configured",
-  ANALYTICS_PROVIDER: "None configured",
-  BACKUPS_STATUS: "Production database backups are managed through MongoDB Atlas",
+
+  
+HOSTING_REGION:
+  "Mumbai, India (Vercel bom1, AWS ap-south-1)",
+
+HOST: "Vercel Inc.",
+
+REGION:
+  "AWS Mumbai, India (ap-south-1) – MongoDB Atlas",
+
+EMAIL_PROVIDER:
+  "Resend (production email integration to be verified)",
+
+ERROR_MONITORING:
+  "Not yet verified",
+
+ANALYTICS_PROVIDER:
+  "Not yet verified",
+
+BACKUPS_STATUS:
+  "MongoDB Atlas automated backups are inactive. The production cluster uses a 3-node replica set, which provides node redundancy but is not a substitute for backups.",
+
+
   GOVERNING_COURT_CITY: "Hyderabad",
+
   EFFECTIVE_DATE: "5 December 2026",
-  PLAN_AND_PRICING_OR_FREE: "Invoice Studio is currently offered free of charge; no paid subscription, renewal, or refund terms apply",
-  CONFIRM_WITH_LAWYER: "subject to any liability that cannot be excluded under applicable law",
-  LAWYER_TO_CHOOSE: "the exclusive jurisdiction of the competent civil courts",
+
+  PLAN_AND_PRICING_OR_FREE:
+    "Currently offered free of charge; no paid subscription is currently available",
+
+  CONFIRM_WITH_LAWYER:
+    "subject to liabilities that cannot be excluded under applicable law",
+
+  LAWYER_TO_CHOOSE:
+    "the competent courts having jurisdiction",
+
   ACCOUNT_CLOSURE_RETENTION_DAYS: "1",
   LOG_RETENTION_DAYS: "365",
   DATA_REQUEST_RESPONSE_DAYS: "30",
   DPA_ASSIST_DAYS: "30",
   DPA_RETURN_DAYS: "1",
   BREACH_NOTICE_HOURS: "72",
-  SUBPROCESSOR_SUBSCRIBE_OPTION: "email vujjinirohan@gmail.com to be added to the sub-processor change notification list",
+
+  SUBPROCESSOR_SUBSCRIBE_OPTION:
+    "Contact vujjinirohan@gmail.com to request sub-processor change notifications",
 } as const;
 
 export type LegalPlaceholderKey = keyof typeof LEGAL_PLACEHOLDERS;
