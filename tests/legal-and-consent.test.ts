@@ -26,44 +26,39 @@ describe("Legal documents, placeholders, build check, and masking", () => {
     }
   });
 
-  it("detects remaining [[...]] placeholders and fails assertNoLegalPlaceholders", () => {
+  it("detects unresolved placeholders and verifies configured legal values resolve", () => {
     expect(LEGAL_PLACEHOLDERS.COMPANY_LEGAL_NAME).toBe("Rohan Vujjini");
     expect(LEGAL_PLACEHOLDERS.SUPPORT_EMAIL).toBe("vujjinirohan@gmail.com");
 
-    const sample = substituteLegalPlaceholders("Address: {{REGISTERED_ADDRESS}}, City: {{GOVERNING_COURT_CITY}}");
-    expect(findRemainingPlaceholders(sample)).toEqual([
+    const unresolved = "Address: [[REGISTERED_ADDRESS]], City: [[GOVERNING_COURT_CITY]]";
+    expect(findRemainingPlaceholders(unresolved)).toEqual([
       "[[REGISTERED_ADDRESS]]",
       "[[GOVERNING_COURT_CITY]]",
     ]);
 
     expect(() =>
-      assertNoLegalPlaceholders([{ label: "terms", content: sample }]),
+      assertNoLegalPlaceholders([{ label: "terms", content: unresolved }]),
     ).toThrow(/Unresolved legal placeholders detected/);
 
-    const resolved = substituteLegalPlaceholders("Entity: {{COMPANY_LEGAL_NAME}}, City: {{GOVERNING_COURT_CITY}}", {
-      ...LEGAL_PLACEHOLDERS,
-      GOVERNING_COURT_CITY: "Hyderabad",
-    });
+    const resolved = substituteLegalPlaceholders(
+      "Entity: {{COMPANY_LEGAL_NAME}}, City: {{GOVERNING_COURT_CITY}}",
+    );
     expect(findRemainingPlaceholders(resolved)).toEqual([]);
     expect(() =>
       assertNoLegalPlaceholders([{ label: "terms", content: resolved }]),
     ).not.toThrow();
   });
 
-  it("fails the production build placeholder script when [[...]] placeholders remain", () => {
+  it("passes the production build placeholder script when all placeholders are resolved", () => {
     const scriptPath = path.join(process.cwd(), "scripts", "check-legal-placeholders.mjs");
     expect(fs.existsSync(scriptPath)).toBe(true);
 
-    let failed = false;
-    try {
+    expect(() =>
       execFileSync(process.execPath, [scriptPath], {
         env: { ...process.env, ALLOW_LEGAL_PLACEHOLDERS: "0" },
         stdio: "pipe",
-      });
-    } catch {
-      failed = true;
-    }
-    expect(failed).toBe(true);
+      }),
+    ).not.toThrow();
   });
 
   it("masks bank account numbers cleanly outside invoices", () => {

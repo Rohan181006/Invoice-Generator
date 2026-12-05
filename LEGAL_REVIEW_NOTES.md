@@ -12,7 +12,7 @@
    - Choose between arbitration under the Arbitration and Conciliation Act, 1996 (seat, sole arbitrator, institutional vs. ad hoc) or exclusive jurisdiction of civil courts in a named Indian city.
 3. **Statutory Tax Record Retention vs. Erasure (`privacy.v1.0.md` & `dpa.v1.0.md`):**
    - Under the CGST Act, 2017 (Section 36), registered taxpayers must generally retain books of accounts and invoices for **72 months** from the due date of furnishing the annual return. Meanwhile, the DPDP Act 2023 grants erasure rights when purpose is fulfilled unless retention is required by law. Counsel should confirm:
-     - Exact deletion grace period (`[[ACCOUNT_CLOSURE_RETENTION_DAYS]]`, operational default: 30 days).
+     - Exact deletion grace period (`ACCOUNT_CLOSURE_RETENTION_DAYS`, currently 1 day).
      - Exact post-termination DPA deletion/return window (`[[DPA_RETURN_DAYS]]`).
      - Whether Tenant workspace deletion should permanently purge invoices immediately (as implemented upon verified OWNER request) with explicit export warnings, or freeze finalized tax invoices if required.
 4. **DPDP Act 2023 & Rules Effective Dates & Timeframes (`[[N]]`):**
