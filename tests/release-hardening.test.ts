@@ -55,6 +55,8 @@ describe("Deployment mode, allowlist, env Zod validation, and maintenance switch
         AUTH_SECRET: "a-sufficiently-long-production-secret-1234",
         DEPLOYMENT_MODE: "PRIVATE",
         ALLOWED_EMAILS: "owner@company.in, staff@company.in",
+        MAINTENANCE_MODE: "",
+        SMTP_PORT: " ",
       } as unknown as NodeJS.ProcessEnv),
     ).not.toThrow();
   });

@@ -89,10 +89,10 @@ export function isEmailAllowedForDeployment(
 export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
   const normalizedAuthSecret = env.AUTH_SECRET?.trim() || env.NEXTAUTH_SECRET?.trim() || "";
   const candidate = {
-    NODE_ENV: env.NODE_ENV,
+    NODE_ENV: env.NODE_ENV?.trim() || undefined,
     DEPLOYMENT_MODE: getDeploymentMode(env),
     ALLOWED_EMAILS: env.ALLOWED_EMAILS,
-    MAINTENANCE_MODE: env.MAINTENANCE_MODE,
+    MAINTENANCE_MODE: env.MAINTENANCE_MODE?.trim().toLowerCase() || undefined,
     MONGODB_URI: env.MONGODB_URI,
     AUTH_SECRET: normalizedAuthSecret,
     AUTH_URL: env.AUTH_URL?.trim() || undefined,
@@ -100,7 +100,7 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     AUTH_GOOGLE_ID: env.AUTH_GOOGLE_ID,
     AUTH_GOOGLE_SECRET: env.AUTH_GOOGLE_SECRET,
     SMTP_HOST: env.SMTP_HOST,
-    SMTP_PORT: env.SMTP_PORT || undefined,
+    SMTP_PORT: env.SMTP_PORT?.trim() || undefined,
     SMTP_USER: env.SMTP_USER,
     SMTP_PASS: env.SMTP_PASS,
     EMAIL_FROM: env.EMAIL_FROM,
@@ -153,4 +153,39 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
       );
     }
   }
+}
+
+const globalForEnvCheck = globalThis as typeof globalThis & {
+  __startupEnvInvalidKeys?: string[];
+};
+
+/**
+ * Extracts only the affected variable names (never secret values) from a
+ * validateServerEnv() error message for safe health diagnostics.
+ */
+export function extractInvalidEnvKeys(message: string): string[] {
+  const keys = new Set<string>();
+  for (const match of message.matchAll(/\b([A-Z][A-Z0-9_]{2,})\b/g)) {
+    if (match[1]) {
+      keys.add(match[1]);
+    }
+  }
+  return Array.from(keys);
+}
+
+export function checkServerEnvSafe(): { ok: boolean; invalidKeys: string[] } {
+  try {
+    validateServerEnv();
+    globalForEnvCheck.__startupEnvInvalidKeys = [];
+    return { ok: true, invalidKeys: [] };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    const invalidKeys = extractInvalidEnvKeys(msg);
+    globalForEnvCheck.__startupEnvInvalidKeys = invalidKeys;
+    return { ok: false, invalidKeys };
+  }
+}
+
+export function getStartupEnvInvalidKeys(): string[] {
+  return globalForEnvCheck.__startupEnvInvalidKeys ?? [];
 }

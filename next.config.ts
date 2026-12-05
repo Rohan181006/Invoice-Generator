@@ -20,8 +20,10 @@ const cspDirectives = [
   `form-action 'self' https://accounts.google.com${isProd ? "" : " http://127.0.0.1:4199"}`,
 ].join("; ");
 
+const isNetlify = process.env.NETLIFY === "true";
+
 const nextConfig: NextConfig = {
-  output: "standalone",
+  ...(isNetlify ? {} : { output: "standalone" as const }),
   compress: true,
   reactStrictMode: true,
   serverExternalPackages: ["mongoose", "bcryptjs", "playwright"],
@@ -31,6 +33,8 @@ const nextConfig: NextConfig = {
       "node_modules/playwright-core/**/*",
       "node_modules/playwright/**/*",
     ],
+    "/(legal|terms|privacy|dpa|subprocessors|cookies|security)": ["content/legal/**/*"],
+    "/(terms|privacy|dpa)/[version]": ["content/legal/**/*"],
   },
   experimental: {
     optimizePackageImports: ["lucide-react", "@tanstack/react-table", "@tanstack/react-query"],

@@ -1,11 +1,26 @@
 import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/db/mongoose";
+import { checkServerEnvSafe } from "@/lib/env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const envStatus = checkServerEnvSafe();
+  if (!envStatus.ok) {
+    console.error("Health check env validation failed:", envStatus.invalidKeys);
+    return NextResponse.json(
+      {
+        ok: false,
+        db: "disconnected",
+        config: "invalid",
+        invalidKeys: envStatus.invalidKeys,
+      },
+      { status: 503 },
+    );
+  }
+
   try {
     await connectToDatabase();
     const ready = mongoose.connection.readyState === 1;
