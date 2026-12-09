@@ -24,7 +24,10 @@ function safeFilename(value: string): string {
 
 function isBrowserMissing(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return message.includes("Executable doesn't exist") || message.includes("browserType.launch");
+  return (
+    message.includes("Executable doesn't exist") ||
+    message.includes("Please run the following command to download new browsers")
+  );
 }
 
 export async function GET(request: NextRequest, { params }: RouteContext) {

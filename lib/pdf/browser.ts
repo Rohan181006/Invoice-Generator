@@ -47,17 +47,57 @@ function releaseSlot(): void {
   }
 }
 
+function isServerlessLinuxRuntime(): boolean {
+  return (
+    process.platform === "linux" &&
+    Boolean(
+      process.env.NETLIFY ||
+        process.env.AWS_LAMBDA_FUNCTION_NAME ||
+        process.env.VERCEL,
+    )
+  );
+}
+
+async function launchChromiumBrowser(): Promise<Browser> {
+  const { chromium } = await import("playwright");
+  const customExecutablePath =
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() ||
+    process.env.CHROMIUM_EXECUTABLE_PATH?.trim();
+
+  if (customExecutablePath) {
+    return chromium.launch({
+      executablePath: customExecutablePath,
+      headless: true,
+      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    });
+  }
+
+  if (isServerlessLinuxRuntime()) {
+    const { default: chromiumPack } = await import("@sparticuz/chromium");
+    chromiumPack.setGraphicsMode = false;
+    const executablePath = await chromiumPack.executablePath();
+    return chromium.launch({
+      executablePath,
+      headless: true,
+      args: Array.from(
+        new Set([...chromiumPack.args, "--no-sandbox", "--disable-dev-shm-usage"]),
+      ),
+    });
+  }
+
+  return chromium.launch({
+    headless: true,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  });
+}
+
 export async function getPdfBrowser(): Promise<Browser> {
   if (globalForPdf.__pdfBrowser?.isConnected()) {
     return globalForPdf.__pdfBrowser;
   }
   if (!globalForPdf.__pdfBrowserPromise) {
     globalForPdf.__pdfBrowserPromise = (async () => {
-      const { chromium } = await import("playwright");
-      const browser = await chromium.launch({
-        headless: true,
-        args: ["--no-sandbox", "--disable-dev-shm-usage"],
-      });
+      const browser = await launchChromiumBrowser();
       browser.on("disconnected", () => {
         if (globalForPdf.__pdfBrowser === browser) {
           globalForPdf.__pdfBrowser = undefined;

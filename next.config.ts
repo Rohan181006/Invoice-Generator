@@ -26,12 +26,13 @@ const nextConfig: NextConfig = {
   ...(isNetlify ? {} : { output: "standalone" as const }),
   compress: true,
   reactStrictMode: true,
-  serverExternalPackages: ["mongoose", "bcryptjs", "playwright"],
+  serverExternalPackages: ["mongoose", "bcryptjs", "playwright", "@sparticuz/chromium"],
   outputFileTracingIncludes: {
     "/api/invoices/*/pdf": [
       "node_modules/playwright-core/browsers.json",
       "node_modules/playwright-core/**/*",
       "node_modules/playwright/**/*",
+      "node_modules/@sparticuz/chromium/**/*",
     ],
     "/(legal|terms|privacy|dpa|subprocessors|cookies|security)": ["content/legal/**/*"],
     "/(terms|privacy|dpa)/[version]": ["content/legal/**/*"],
