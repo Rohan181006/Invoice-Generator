@@ -5,7 +5,6 @@ import { toCompanyProfileValues } from "@/lib/company/profile";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { NotFoundError } from "@/lib/errors";
 import type { TenantFileKind } from "@/lib/gridfs/files";
-import { deleteTenantFile } from "@/lib/gridfs/files";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { TenantModel } from "@/models/tenant.model";
 import type { CompanyProfileInput, CompanyProfileValues } from "@/schemas/tenant";
@@ -62,12 +61,14 @@ export const getCompanyProfile = cache(
       ["company-profile", ctx.tenantId],
       [companyTag(ctx.tenantId)],
       60,
-      async () => {
-        const tenant = await loadTenant(ctx);
-        return toCompanyProfileValues(tenant.companyProfile);
-      },
+      () => getCurrentCompanyProfile(ctx),
     ),
 );
+
+export async function getCurrentCompanyProfile(ctx: TenantContext): Promise<CompanyProfileValues> {
+  const tenant = await loadTenant(ctx);
+  return toCompanyProfileValues(tenant.companyProfile);
+}
 
 export async function updateCompanyProfile(
   ctx: TenantContext,
@@ -98,33 +99,24 @@ export async function setCompanyFile(
   kind: TenantFileKind,
   fileId: string,
 ): Promise<{ fileId: string; url: string }> {
-  const tenant = await loadTenant(ctx);
+  await loadTenant(ctx);
   const field = kind === "logo" ? "logoFileId" : "signatureFileId";
-  const previousFileId = tenant.companyProfile[field];
 
   await TenantModel.updateOne(
     { _id: ctx.tenantId },
     { $set: { [`companyProfile.${field}`]: fileId } },
   );
 
-  if (previousFileId && previousFileId !== fileId) {
-    await deleteTenantFile(ctx, previousFileId);
-  }
-
+  // Issued invoices hold immutable references to earlier versions.
   invalidateCompanyCaches(ctx.tenantId);
   return { fileId, url: `/api/files/${fileId}` };
 }
 
 export async function clearCompanyFile(ctx: TenantContext, kind: TenantFileKind): Promise<void> {
-  const tenant = await loadTenant(ctx);
+  await loadTenant(ctx);
   const field = kind === "logo" ? "logoFileId" : "signatureFileId";
-  const previousFileId = tenant.companyProfile[field];
 
   await TenantModel.updateOne({ _id: ctx.tenantId }, { $set: { [`companyProfile.${field}`]: "" } });
-
-  if (previousFileId) {
-    await deleteTenantFile(ctx, previousFileId);
-  }
 
   invalidateCompanyCaches(ctx.tenantId);
 }

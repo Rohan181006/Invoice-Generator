@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { POST as signupHandler } from "@/app/api/auth/signup/route";
 import { PATCH as patchCompanyHandler } from "@/app/api/company/profile/route";
 import { POST as createInvoiceHandler } from "@/app/api/invoices/route";
+import { POST as finalizeInvoiceHandler } from "@/app/api/invoices/[id]/finalize/route";
 import { POST as postPrivacyExportHandler } from "@/app/api/privacy/export/route";
 import { GET as downloadPrivacyExportHandler } from "@/app/api/privacy/exports/[jobId]/route";
 import { POST as postPrivacyDeleteHandler } from "@/app/api/privacy/delete/route";
@@ -20,6 +21,7 @@ import {
   uploadTenantFile,
 } from "@/lib/gridfs/files";
 import { GrievanceReportModel } from "@/models/grievance-report.model";
+import { AuditLogModel } from "@/models/audit-log.model";
 import { InvoiceModel } from "@/models/invoice.model";
 import { PasswordResetRequestModel } from "@/models/password-reset.model";
 import { PrivacyJobModel } from "@/models/privacy-job.model";
@@ -93,6 +95,10 @@ describe("Tenant-scoped data export, grievance submission, deletion, and retenti
     );
     expect(invARes.status).toBe(201);
     const { invoice: invA } = (await invARes.json()) as { invoice: { id: string } };
+    expect((await finalizeInvoiceHandler(
+      makeJsonRequest(`http://localhost:3000/api/invoices/${invA.id}/finalize`, "POST"),
+      { params: Promise.resolve({ id: invA.id }) },
+    )).status).toBe(200);
 
     // Upload logo + cached PDF in GridFS for Tenant A
     const pngBuf = Buffer.from([
@@ -208,6 +214,21 @@ describe("Tenant-scoped data export, grievance submission, deletion, and retenti
       .collection(`${INVOICE_PDFS_BUCKET}.files`)
       .countDocuments({ "metadata.tenantId": tenantBId });
     expect(remainingB).toBe(1);
+  });
+
+  it("reclaims an interrupted deletion once even after the user records are gone", async () => {
+    const tenant = await TenantModel.create({ name: "Interrupted deletion", companyProfile: { name: "Interrupted deletion" } });
+    const user = await UserModel.create({ name: "Owner", email: "closed@example.test", tenantId: tenant._id });
+    const scheduledFor = new Date(Date.now() - 60 * 60_000);
+    const job = await PrivacyJobModel.create({
+      tenantId: tenant._id, userId: user._id, type: "delete_tenant", status: "PROCESSING", scheduledFor,
+    });
+    await UserModel.deleteOne({ _id: user._id });
+    const reports = await Promise.all([runDataRetentionJob(), runDataRetentionJob()]);
+    expect(reports.reduce((count, report) => count + report.executedScheduledDeletions, 0)).toBe(1);
+    expect((await PrivacyJobModel.findById(job._id).lean())?.status).toBe("COMPLETED");
+    expect(await TenantModel.exists({ _id: tenant._id })).toBeNull();
+    expect(await AuditLogModel.countDocuments({ tenantId: tenant._id, action: "DATA_DELETION_COMPLETED" })).toBe(1);
   });
 
   it("retention job purges expired reset tokens and expired privacy export GridFS files", async () => {

@@ -17,10 +17,11 @@ import { resetRateLimit } from "@/lib/auth/rate-limit";
 import { setEmailHookForTest, type SendEmailInput } from "@/lib/email";
 import { getUserSessionState } from "@/lib/auth/session-state";
 import { AuditLogModel } from "@/models/audit-log.model";
-import { PasswordResetRequestModel } from "@/models/password-reset.model";
+import { PasswordResetRequestModel, PasswordResetTokenModel } from "@/models/password-reset.model";
 import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import { createTenantWithOwner } from "@/services/tenant.service";
+import { completePasswordReset, generateRawResetToken, hashResetToken } from "@/services/password-reset.service";
 import { VALID_COMPANY_FIXTURE } from "../fixtures/invoice-fixtures";
 import {
   makeJsonRequest,
@@ -140,6 +141,23 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
     expect(await UserModel.exists({ email: signup.email })).toBeNull();
     expect(await TenantModel.exists({ name: signup.companyName })).toBeNull();
     expect((await submit()).status).toBe(201);
+  });
+
+  it("can retry a verified password reset after a password write fails", async () => {
+    const { owner } = await createTenantWithOwner({
+      companyName: "Reset Retry Corp", name: "QA Owner", email: "reset.retry@example.com", password: "Password1!",
+    });
+    const rawToken = generateRawResetToken();
+    await PasswordResetTokenModel.create({
+      userId: owner._id, email: owner.email, tokenHash: hashResetToken(rawToken), expiresAt: new Date(Date.now() + 60_000),
+    });
+    const credentials = { rawToken, password: "NewPassword1!" };
+    const failWrite = vi.spyOn(UserModel, "updateOne").mockRejectedValueOnce(new Error("Temporary password write failure"));
+    await expect(completePasswordReset(credentials)).rejects.toThrow("Temporary password write failure");
+    failWrite.mockRestore();
+    await expect(completePasswordReset(credentials)).resolves.toEqual({ userId: owner._id.toString() });
+    await expect(completePasswordReset(credentials)).rejects.toThrow(/invalid or expired/i);
+    expect((await UserModel.findById(owner._id).lean())?.sessionVersion).toBe(1);
   });
 
   it("enforces forgot-password enumeration parity, lockouts, single-use tokens, sessionVersion invalidation, and rate limits", async () => {

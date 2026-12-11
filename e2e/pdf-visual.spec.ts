@@ -75,6 +75,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     // 1. Single/reference finalized invoice PDF
     const refPayload = buildReferenceInvoiceForm(recipient.id, {
       invoiceNumber: `INV/PDF1/${tag}`,
+      recipientName: "Global Importers <script>alert(1)</script>",
     });
     const inv1Res = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", refPayload);
     expect(inv1Res.status).toBe(201);

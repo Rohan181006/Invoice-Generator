@@ -30,6 +30,7 @@ export type TaxBillRow = {
   taxableAmountRupees: number;
   cgstRupees: number;
   sgstRupees: number;
+  igstRupees: number;
   invoiceNoAndDate: string;
   gmrWarehouseChargesRupees: number | null;
   recipientName: string;
@@ -46,6 +47,7 @@ export type MonthlyTaxBill = {
     taxableAmountRupees: number;
     cgstRupees: number;
     sgstRupees: number;
+    igstRupees: number;
     gmrWarehouseChargesRupees: number;
   };
 };
@@ -75,13 +77,6 @@ export function formatNumberAndDate(numberValue?: string, dateValue?: Date | str
 
 export const GMR_SAC_CODE = "996713";
 export const GMR_PARTICULAR_KEYWORD = "menziz charges";
-
-export function ninePercentPaise(taxablePaise: number): number {
-  if (taxablePaise <= 0) {
-    return 0;
-  }
-  return Number((BigInt(taxablePaise) * 900n + 5000n) / 10000n);
-}
 
 export function eighteenPercentPaise(amountPaise: number): number {
   if (amountPaise <= 0) {
@@ -155,17 +150,20 @@ export function buildMonthlyTaxBillReport(input: {
   let totalTaxablePaise = 0;
   let totalCgstPaise = 0;
   let totalSgstPaise = 0;
+  let totalIgstPaise = 0;
   let totalGmrPaise = 0;
 
   const rows: TaxBillRow[] = input.invoices.map((invoice, index) => {
     const taxablePaise = invoice.totals?.totalTaxable ?? 0;
-    const cgstPaise = ninePercentPaise(taxablePaise);
-    const sgstPaise = ninePercentPaise(taxablePaise);
+    const cgstPaise = invoice.totals?.totalCGST ?? 0;
+    const sgstPaise = invoice.totals?.totalSGST ?? 0;
+    const igstPaise = invoice.totals?.totalIGST ?? 0;
     const gmrPaise = computeGmrWarehouseChargesPaise(invoice.particulars);
 
     totalTaxablePaise += taxablePaise;
     totalCgstPaise += cgstPaise;
     totalSgstPaise += sgstPaise;
+    totalIgstPaise += igstPaise;
     if (gmrPaise !== null) {
       totalGmrPaise += gmrPaise;
     }
@@ -189,6 +187,7 @@ export function buildMonthlyTaxBillReport(input: {
       taxableAmountRupees: paiseToRupees(taxablePaise),
       cgstRupees: paiseToRupees(cgstPaise),
       sgstRupees: paiseToRupees(sgstPaise),
+      igstRupees: paiseToRupees(igstPaise),
       invoiceNoAndDate: formatNumberAndDate(invoice.invoiceNumber ?? "", invoice.invoiceDate),
       gmrWarehouseChargesRupees: gmrPaise !== null ? paiseToRupees(gmrPaise) : null,
       recipientName: shortForm || invoice.recipientName,
@@ -206,6 +205,7 @@ export function buildMonthlyTaxBillReport(input: {
       taxableAmountRupees: paiseToRupees(totalTaxablePaise),
       cgstRupees: paiseToRupees(totalCgstPaise),
       sgstRupees: paiseToRupees(totalSgstPaise),
+      igstRupees: paiseToRupees(totalIgstPaise),
       gmrWarehouseChargesRupees: paiseToRupees(totalGmrPaise),
     },
   };
@@ -222,6 +222,7 @@ export async function getMonthlyTaxBill(
   const [profile, invoices] = await Promise.all([
     getCompanyProfile(ctx),
     scopedFind(InvoiceModel, ctx, {
+      status: "FINAL",
       isDeleted: false,
       invoiceDate: { $gte: start, $lte: end },
     })
@@ -291,7 +292,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
   const sheet = workbook.addWorksheet("Tax Bill");
 
   // Row 1: Company Name heading
-  sheet.mergeCells("A1:H1");
+  sheet.mergeCells("A1:I1");
   const companyCell = sheet.getCell("A1");
   companyCell.value = report.companyName;
   companyCell.font = { bold: true, size: 14 };
@@ -299,7 +300,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
   sheet.getRow(1).height = 24;
 
   // Row 2: Particulars of <Month> <Year>
-  sheet.mergeCells("A2:H2");
+  sheet.mergeCells("A2:I2");
   const subCell = sheet.getCell("A2");
   subCell.value = report.heading;
   subCell.font = { bold: true, size: 11 };
@@ -311,8 +312,9 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
     "S. No.",
     "BE/SB No & Date",
     "Taxable Amount",
-    "CGST (9%)",
-    "SGST (9%)",
+    "CGST",
+    "SGST",
+    "IGST",
     "Invoice No & Date",
     "GMR Warehouse Charges",
     "Recipient Name",
@@ -328,7 +330,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
       fgColor: { argb: "FFF1F5F9" },
     };
     cell.alignment = {
-      horizontal: colNumber === 1 ? "center" : colNumber >= 3 && colNumber <= 5 || colNumber === 7 ? "right" : "left",
+      horizontal: colNumber === 1 ? "center" : isTaxAmountColumn(colNumber) ? "right" : "left",
       vertical: "middle",
     };
   });
@@ -341,6 +343,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
       row.taxableAmountRupees,
       row.cgstRupees,
       row.sgstRupees,
+      row.igstRupees,
       row.invoiceNoAndDate || "—",
       row.gmrWarehouseChargesRupees,
       row.recipientName,
@@ -350,7 +353,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
       cell.border = THIN_BORDER;
       if (colNumber === 1) {
         cell.alignment = { horizontal: "center", vertical: "middle" };
-      } else if ((colNumber >= 3 && colNumber <= 5) || colNumber === 7) {
+      } else if (isTaxAmountColumn(colNumber)) {
         cell.alignment = { horizontal: "right", vertical: "middle" };
         if (typeof cell.value === "number") {
           cell.numFmt = "#,##0.00";
@@ -368,6 +371,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
     report.totals.taxableAmountRupees,
     report.totals.cgstRupees,
     report.totals.sgstRupees,
+    report.totals.igstRupees,
     "",
     report.totals.gmrWarehouseChargesRupees,
     "",
@@ -375,7 +379,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
   totalsRow.font = { bold: true, size: 10 };
   totalsRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
     cell.border = THIN_BORDER;
-    if ((colNumber >= 3 && colNumber <= 5) || colNumber === 7) {
+    if (isTaxAmountColumn(colNumber)) {
       cell.alignment = { horizontal: "right", vertical: "middle" };
       cell.numFmt = "#,##0.00";
     }
@@ -387,6 +391,7 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
     { width: 16 },
     { width: 14 },
     { width: 14 },
+    { width: 14 },
     { width: 24 },
     { width: 24 },
     { width: 24 },
@@ -394,4 +399,8 @@ export async function buildTaxBillExcelBuffer(report: MonthlyTaxBill): Promise<U
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   return new Uint8Array(arrayBuffer);
+}
+
+function isTaxAmountColumn(column: number): boolean {
+  return (column >= 3 && column <= 6) || column === 8;
 }

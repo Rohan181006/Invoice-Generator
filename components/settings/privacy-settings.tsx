@@ -61,12 +61,18 @@ export function PrivacySettingsClient({ initialState }: { initialState: PrivacyS
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scope }),
       });
-      const payload = (await res.json()) as { error?: string };
+      const payload = (await res.json()) as { error?: string; job?: { status: string } };
       if (!res.ok) {
         throw new Error(payload.error ?? "Could not start export");
       }
       await refreshJobs();
-      setExportStatus("Export created and emailed. Download link stays active for 24 hours.");
+      if (payload.job?.status === "COMPLETED") {
+        setExportStatus("Export ready to download for 24 hours.");
+      } else if (payload.job?.status === "FAILED") {
+        setExportStatus("Could not create the export. Try again.");
+      } else {
+        setExportStatus("Export requested. Check recent jobs for its status.");
+      }
     } catch (err) {
       setExportStatus(err instanceof Error ? err.message : "Could not export data");
     } finally {

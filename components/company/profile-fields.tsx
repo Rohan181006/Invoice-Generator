@@ -140,7 +140,7 @@ export function TaxFields() {
 }
 
 function MaskedBankAccountInput({ index }: { index: number }) {
-  const { register, control } = useFormContext<CompanyProfileValues>();
+  const { register, control, formState } = useFormContext<CompanyProfileValues>();
   const [revealed, setRevealed] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldName = `bankAccounts.${index}.accountNumber` as const;
@@ -185,6 +185,7 @@ function MaskedBankAccountInput({ index }: { index: number }) {
           aria-label="Masked account number"
         />
       )}
+      <FieldError message={fieldError(formState.errors, fieldName)} />
     </div>
   );
 }

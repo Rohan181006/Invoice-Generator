@@ -175,11 +175,7 @@ export function InvoicesTable({
                 </td>
                 <td className="p-3 font-medium">
                   <Link
-                    href={
-                      invoice.status === "DRAFT"
-                        ? `/invoices/${invoice.id}/edit`
-                        : `/invoices/${invoice.id}/print`
-                    }
+                    href={`/invoices/${invoice.id}/edit`}
                     className="underline-offset-4 hover:text-heading hover:underline"
                   >
                     {invoice.invoiceNumber || "Draft"}
@@ -197,15 +193,13 @@ export function InvoicesTable({
                         <span>Print</span>
                       </Link>
                     </Button>
-                    {invoice.status === "DRAFT" && (
-                      <Button asChild variant="secondary" size="sm">
-                        <Link href={`/invoices/${invoice.id}/edit`}>
-                          <Pencil className="h-3.5 w-3.5" />
-                          <span>Edit</span>
-                        </Link>
-                      </Button>
-                    )}
-                    {canDelete && (
+                    <Button asChild variant="secondary" size="sm">
+                      <Link href={`/invoices/${invoice.id}/edit`}>
+                        {invoice.status === "DRAFT" && <Pencil className="h-3.5 w-3.5" />}
+                        <span>{invoice.status === "DRAFT" ? "Edit" : "Manage"}</span>
+                      </Link>
+                    </Button>
+                    {canDelete && invoice.status === "DRAFT" && (
                       <DeleteInvoiceButton
                         invoiceId={invoice.id}
                         invoiceNumber={invoice.invoiceNumber}

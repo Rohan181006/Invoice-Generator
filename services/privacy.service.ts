@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import type { FilterQuery } from "mongoose";
 import { LEGAL_OPERATIONAL_DEFAULTS, LEGAL_PLACEHOLDERS } from "@/legal.config";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import { dashboardTag, safeRevalidateTag } from "@/lib/cache/tags";
@@ -8,13 +9,13 @@ import { sendEmailAsync } from "@/lib/email";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import {
   deleteAllTenantGridFsFiles,
+  deletePrivacyExportFile,
   readPrivacyExportFile,
   savePrivacyExportFile,
 } from "@/lib/gridfs/files";
 import { maskBankAccountNumber } from "@/lib/privacy/mask";
 import { scopedDeleteMany, toObjectId } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
-import { AuditLogModel } from "@/models/audit-log.model";
 import { CounterModel } from "@/models/counter.model";
 import { GrievanceReportModel } from "@/models/grievance-report.model";
 import { InvoiceModel } from "@/models/invoice.model";
@@ -22,7 +23,7 @@ import {
   PasswordResetRequestModel,
   PasswordResetTokenModel,
 } from "@/models/password-reset.model";
-import { PrivacyJobModel } from "@/models/privacy-job.model";
+import { PrivacyJobModel, type IPrivacyJob } from "@/models/privacy-job.model";
 import { RecipientParticularModel } from "@/models/recipient-particular.model";
 import { RecipientModel } from "@/models/recipient.model";
 import { TenantModel } from "@/models/tenant.model";
@@ -74,6 +75,7 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
     return;
   }
 
+  let newFileId: string | undefined;
   try {
     job.status = "PROCESSING";
     await job.save();
@@ -103,7 +105,6 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
     const csvFiles: Record<string, string> = {};
 
     if (job.type === "export_tenant" && tenantId) {
-      const ctx: TenantContext = { tenantId, userId, role: "OWNER" };
       const tenantObjectId = toObjectId(tenantId, "tenantId");
 
       const [tenant, recipients, particulars, invoices] = await Promise.all([
@@ -133,7 +134,11 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       exportBundle.tenant = sanitizedTenant;
       exportBundle.recipients = recipients;
       exportBundle.particulars = particulars;
-      exportBundle.invoices = invoices;
+      exportBundle.invoices = invoices.map(({ bankSnapshot, ...invoice }) => {
+        if (!bankSnapshot) return invoice;
+        const { accountNumber, ...bank } = bankSnapshot;
+        return { ...invoice, bankSnapshot: { ...bank, accountNumberMasked: maskBankAccountNumber(accountNumber) } };
+      });
 
       csvFiles["invoices.csv"] = toCsv(
         ["Invoice Number", "Date", "Status", "Payment Status", "Recipient", "Grand Total (Paise)", "Balance Due (Paise)"],
@@ -174,13 +179,6 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       );
 
       exportBundle.csv = csvFiles;
-      await writeAuditLog({
-        tenantId: ctx.tenantId,
-        userId: ctx.userId,
-        action: "PRIVACY_EXPORT_COMPLETED",
-        entity: "PrivacyJob",
-        entityId: job._id.toString(),
-      });
     }
 
     const filename =
@@ -188,7 +186,7 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
         ? `invoice-studio-tenant-export-${tenantId}.json`
         : `invoice-studio-account-export-${userId}.json`;
     const buffer = Buffer.from(JSON.stringify(exportBundle, null, 2), "utf8");
-    const fileId = await savePrivacyExportFile({
+    newFileId = await savePrivacyExportFile({
       userId,
       tenantId,
       jobId: job._id.toString(),
@@ -201,11 +199,16 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       Date.now() + LEGAL_OPERATIONAL_DEFAULTS.privacyExportTtlHours * 60 * 60 * 1000,
     );
     job.status = "COMPLETED";
-    job.fileId = fileId;
+    job.fileId = newFileId;
     job.filename = filename;
     job.expiresAt = expiresAt;
     job.completedAt = new Date();
     await job.save();
+
+    if (tenantId) {
+      await writeAuditLog({ tenantId, userId, action: "PRIVACY_EXPORT_COMPLETED", entity: "PrivacyJob", entityId: jobId })
+        .catch(() => console.error("Could not write privacy export audit entry"));
+    }
 
     const downloadLink = `${appOrigin()}/api/privacy/exports/${job._id.toString()}`;
     const supportContact = resolvedSupportContact();
@@ -216,9 +219,13 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       html: `<p>Hello ${escapeHtmlText(user.name)},</p><p>Your requested Invoice Studio data export is ready.</p><p><a href="${escapeHtmlText(downloadLink)}">Download data export</a> (valid for 24 hours).</p>`,
     });
   } catch (error) {
+    if (newFileId) await deletePrivacyExportFile(newFileId).catch(() => undefined);
     job.status = "FAILED";
-    job.errorMessage = error instanceof Error ? error.message : "Export failed";
+    job.fileId = "";
+    job.filename = "";
+    job.errorMessage = "Could not create the export";
     await job.save();
+    console.error("Privacy export failed", { jobId, errorName: error instanceof Error ? error.name : "unknown" });
   }
 }
 
@@ -267,21 +274,49 @@ export async function getExportDownloadForUser(ctx: TenantContext, jobId: string
   });
 }
 
-export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
+export function runnablePrivacyDeletionFilter(now: Date): FilterQuery<IPrivacyJob> {
+  return {
+    type: { $in: ["delete_user", "delete_tenant"] },
+    $and: [
+      { $or: [{ scheduledFor: { $lte: now } }, { scheduledFor: { $exists: false } }] },
+      { $or: [
+        { status: "PENDING" },
+        { status: "PROCESSING", $or: [{ leaseUntil: { $lte: now } }, { leaseUntil: { $exists: false } }] },
+      ] },
+    ],
+  };
+}
+
+export async function executePrivacyDeletionJob(jobId: string, options?: { now?: Date }): Promise<boolean> {
   await connectToDatabase();
-  const job = await PrivacyJobModel.findById(jobId);
-  if (!job || job.status === "CANCELLED" || job.status === "COMPLETED") {
-    return;
+  const now = options?.now ?? new Date();
+  const claimId = crypto.randomUUID();
+  const job = await PrivacyJobModel.findOneAndUpdate(
+    { _id: toObjectId(jobId, "jobId"), ...runnablePrivacyDeletionFilter(now) },
+    { $set: { status: "PROCESSING", claimId, leaseUntil: new Date(Date.now() + 15 * 60_000), errorMessage: "" } },
+    { new: true },
+  ).lean();
+  if (!job) return false;
+
+  const claim = { _id: job._id, claimId, status: "PROCESSING" };
+  try {
+    return await performPrivacyDeletion(job, claim);
+  } catch (error) {
+    await PrivacyJobModel.updateOne(claim, {
+      $set: { errorMessage: "Deletion interrupted; it will be retried" },
+      $unset: { claimId: 1, leaseUntil: 1 },
+    });
+    throw error;
   }
+}
 
-  job.status = "PROCESSING";
-  await job.save();
-
+async function performPrivacyDeletion(job: IPrivacyJob, claim: FilterQuery<IPrivacyJob>): Promise<boolean> {
   const userId = job.userId.toString();
   const tenantId = job.tenantId?.toString();
   const user = await UserModel.findById(userId).select("email name").lean();
 
-  if (job.type === "delete_tenant" && tenantId) {
+  if (job.type === "delete_tenant") {
+    if (!tenantId) throw new ValidationError("Deletion job has no workspace");
     const ctx: TenantContext = { tenantId, userId, role: "OWNER" };
     const tenantObjectId = toObjectId(tenantId, "tenantId");
 
@@ -300,22 +335,21 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
       PasswordResetRequestModel.deleteMany({ userId: { $in: userIds } }),
       PasswordResetTokenModel.deleteMany({ userId: { $in: userIds } }),
       GrievanceReportModel.deleteMany({ tenantId: tenantObjectId }),
-      UserModel.deleteMany({ tenantId: tenantObjectId }),
-      TenantModel.deleteOne({ _id: tenantObjectId }),
     ]);
+    await UserModel.deleteMany({ tenantId: tenantObjectId });
 
     for (const uid of userIds) {
       invalidateUserSessionCache(uid.toString());
     }
+    await TenantModel.deleteOne({ _id: tenantObjectId });
     safeRevalidateTag(dashboardTag(tenantId));
 
-    await AuditLogModel.create({
-      tenantId: tenantObjectId,
-      userId: job.userId,
+    await writeAuditLog({
+      tenantId,
+      userId,
       action: "DATA_DELETION_COMPLETED",
       entity: "Tenant",
       entityId: tenantId,
-      timestamp: new Date(),
       metadata: {
         deletedInvoices: invRes.deletedCount ?? 0,
         deletedRecipients: recRes.deletedCount ?? 0,
@@ -323,14 +357,14 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
         deletedCounters: cntRes.deletedCount ?? 0,
         deletedGridFsFiles: gridFsDeleted,
       },
-    });
+    }, { id: job._id.toString() });
   } else {
     const userObjectId = toObjectId(userId, "userId");
     await Promise.all([
       PasswordResetRequestModel.deleteMany({ userId: userObjectId }),
       PasswordResetTokenModel.deleteMany({ userId: userObjectId }),
-      UserModel.deleteOne({ _id: userObjectId }),
     ]);
+    await UserModel.deleteOne({ _id: userObjectId });
     invalidateUserSessionCache(userId);
 
     if (tenantId) {
@@ -340,13 +374,15 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
         action: "USER_ACCOUNT_DELETED",
         entity: "User",
         entityId: userId,
-      });
+      }, { id: job._id.toString() });
     }
   }
 
-  job.status = "COMPLETED";
-  job.completedAt = new Date();
-  await job.save();
+  const completed = await PrivacyJobModel.updateOne(claim, {
+    $set: { status: "COMPLETED", completedAt: new Date(), errorMessage: "" },
+    $unset: { claimId: 1, leaseUntil: 1 },
+  });
+  if (!completed.modifiedCount) return false;
 
   if (user?.email) {
     const supportContact = resolvedSupportContact();
@@ -357,6 +393,7 @@ export async function executePrivacyDeletionJob(jobId: string): Promise<void> {
       html: `<p>Hello ${escapeHtmlText(user.name || "")},</p><p>Your Invoice Studio ${job.type === "delete_tenant" ? "workspace and account" : "account"} deletion request has been completed.</p>`,
     });
   }
+  return true;
 }
 
 export async function requestAccountOrTenantDeletion(
@@ -424,13 +461,11 @@ export async function requestAccountOrTenantDeletion(
     metadata: { scope: input.scope, scheduledFor: scheduledFor.toISOString() },
   });
 
-  if (executeNow) {
-    await executePrivacyDeletionJob(job._id.toString());
-  }
+  const completed = executeNow && await executePrivacyDeletionJob(job._id.toString());
 
   return {
     jobId: job._id.toString(),
-    status: executeNow ? "COMPLETED" : "PENDING",
+    status: completed ? "COMPLETED" : "PENDING",
     scheduledFor: scheduledFor.toISOString(),
   };
 }

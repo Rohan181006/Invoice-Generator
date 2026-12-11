@@ -4,8 +4,8 @@ import { InvoiceForm, type RecipientOption } from "@/components/invoices/invoice
 import { FormPageSkeleton } from "@/components/shell/page-skeletons";
 import { Button } from "@/components/ui/button";
 import { getTenantContext } from "@/lib/tenancy/context";
+import { hasRole } from "@/lib/tenancy/types";
 import { getCompanyProfile } from "@/services/company.service";
-import { peekNextInvoiceNumber } from "@/services/invoice-number.service";
 import { listRecipientOptions } from "@/services/recipient.service";
 
 async function NewInvoiceContent() {
@@ -14,10 +14,6 @@ async function NewInvoiceContent() {
     listRecipientOptions(ctx),
     getCompanyProfile(ctx),
   ]);
-  const suggestedInvoiceNumber = await peekNextInvoiceNumber(ctx, new Date(), {
-    prefix: profile.invoicePrefix,
-    financialYearStartMonth: profile.financialYearStartMonth,
-  });
   const recipients: RecipientOption[] = recipientDetails.map((detail) => ({
     id: detail.id,
     name: detail.name,
@@ -55,9 +51,11 @@ async function NewInvoiceContent() {
       recipients={recipients}
       issuerStateCode={profile.address.stateCode}
       issuerProfile={profile}
-      suggestedInvoiceNumber={suggestedInvoiceNumber}
       defaultTerms={profile.defaultTerms ?? ""}
       defaultNotes={profile.defaultNotes ?? ""}
+      canEdit={hasRole(ctx.role, "STAFF")}
+      canDelete={hasRole(ctx.role, "ADMIN")}
+      canFinalize={hasRole(ctx.role, "ADMIN")}
     />
   );
 }

@@ -175,7 +175,7 @@ export const InvoiceDocument = memo(function InvoiceDocument({
           <div className="doc-card-label">Billed to</div>
           <div className="doc-ink-strong mt-1 font-bold">{model.recipient.name}</div>
           <div className="doc-ink-muted mt-0.5 text-[8.5pt] leading-snug">
-            <CompactAddress address={model.recipient.address} />
+            {model.recipient.addressText || <CompactAddress address={model.recipient.address} />}
           </div>
           <div className="doc-ink-muted mt-1 text-[8.5pt]">
             GSTIN{" "}

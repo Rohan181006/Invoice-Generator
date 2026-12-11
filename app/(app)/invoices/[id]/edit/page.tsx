@@ -1,21 +1,55 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { InvoiceActions } from "@/components/invoices/invoice-actions";
 import { InvoiceForm, type RecipientOption } from "@/components/invoices/invoice-form";
 import { FormPageSkeleton } from "@/components/shell/page-skeletons";
+import { Button } from "@/components/ui/button";
+import { NotFoundError } from "@/lib/errors";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
 import { getCompanyProfile } from "@/services/company.service";
 import { getInvoice } from "@/services/invoice.service";
-import { listRecipientOptions } from "@/services/recipient.service";
+import { getRecipient, listRecipientOptions } from "@/services/recipient.service";
 
 async function EditInvoiceContent({ id }: { id: string }) {
   const ctx = await getTenantContext();
-  const [invoice, recipientDetails, profile] = await Promise.all([
-    getInvoice(ctx, id),
+  const invoice = await getInvoice(ctx, id);
+  const canManage = hasRole(ctx.role, "ADMIN");
+  if (invoice.status !== "DRAFT") {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-heading">{invoice.invoiceNumber}</h1>
+            <p className="text-sm text-muted-foreground">Manage invoice</p>
+          </div>
+          <div className="flex gap-2">
+            <Button asChild variant="outline"><Link href="/invoices">Back to invoices</Link></Button>
+            <Button asChild><Link href={`/invoices/${id}/print`}>Print invoice</Link></Button>
+          </div>
+        </div>
+        <InvoiceActions
+          invoiceId={invoice.id}
+          status={invoice.status}
+          paymentStatus={invoice.paymentStatus}
+          balanceDue={invoice.totals.balanceDue}
+          payments={invoice.payments}
+          canManage={canManage}
+        />
+      </div>
+    );
+  }
+
+  const [recipientDetails, profile] = await Promise.all([
     listRecipientOptions(ctx),
     getCompanyProfile(ctx),
   ]);
-  const recipients: RecipientOption[] = recipientDetails.map((detail) => ({
+  const selected = recipientDetails.some((detail) => detail.id === invoice.values.recipientId)
+    ? undefined
+    : await getRecipient(ctx, invoice.values.recipientId).catch((error: unknown) => {
+      if (!(error instanceof NotFoundError)) throw error;
+    });
+  const recipients: RecipientOption[] = (selected ? [selected, ...recipientDetails] : recipientDetails).map((detail) => ({
     id: detail.id,
     name: detail.name,
     gstin: detail.gstin,
@@ -37,16 +71,9 @@ async function EditInvoiceContent({ id }: { id: string }) {
         defaultTerms={profile.defaultTerms ?? ""}
         defaultNotes={profile.defaultNotes ?? ""}
         initialInvoice={invoice}
-        canEdit={invoice.status === "DRAFT" && hasRole(ctx.role, "STAFF")}
-        canDelete={hasRole(ctx.role, "ADMIN")}
-      />
-      <InvoiceActions
-        invoiceId={invoice.id}
-        status={invoice.status}
-        paymentStatus={invoice.paymentStatus}
-        balanceDue={invoice.totals.balanceDue}
-        payments={invoice.payments}
-        canManage={hasRole(ctx.role, "ADMIN")}
+        canEdit={hasRole(ctx.role, "STAFF")}
+        canDelete={canManage}
+        canFinalize={canManage}
       />
     </div>
   );

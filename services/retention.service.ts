@@ -8,8 +8,9 @@ import {
   PasswordResetTokenModel,
 } from "@/models/password-reset.model";
 import { PrivacyJobModel } from "@/models/privacy-job.model";
-import { executePrivacyDeletionJob } from "./privacy.service";
+import { executePrivacyDeletionJob, runnablePrivacyDeletionFilter } from "./privacy.service";
 import { writeAuditLog } from "./audit.service";
+import { deliverPaymentAudit } from "./invoice-lifecycle.service";
 
 export type RetentionRunReport = {
   ranAt: string;
@@ -28,6 +29,15 @@ export async function runDataRetentionJob(options: {
 } = {}): Promise<RetentionRunReport> {
   await connectToDatabase();
   const now = options.now ?? new Date();
+
+  const pendingPaymentAudits = InvoiceModel.collection.find({ "payments.auditPending": true }, {
+    projection: { _id: 1, tenantId: 1, payments: 1 },
+  });
+  for await (const invoice of pendingPaymentAudits) {
+    for (const payment of invoice.payments ?? []) {
+      await deliverPaymentAudit(invoice.tenantId.toString(), invoice._id.toString(), payment);
+    }
+  }
 
   const softDeleteCutoff = new Date(
     now.getTime() -
@@ -73,24 +83,23 @@ export async function runDataRetentionJob(options: {
   }
 
   // 3. Execute scheduled user/tenant deletions past grace window
-  const dueDeletions = await PrivacyJobModel.find({
-    type: { $in: ["delete_user", "delete_tenant"] },
-    status: "PENDING",
-    scheduledFor: { $lte: now },
-  })
+  const dueDeletions = await PrivacyJobModel.find(runnablePrivacyDeletionFilter(now))
     .select("_id")
     .lean();
 
   let executedScheduledDeletions = 0;
   for (const job of dueDeletions) {
-    await executePrivacyDeletionJob(job._id.toString());
-    executedScheduledDeletions += 1;
+    try {
+      if (await executePrivacyDeletionJob(job._id.toString(), { now })) executedScheduledDeletions += 1;
+    } catch {
+      console.error("Privacy deletion will be retried", { jobId: job._id.toString() });
+    }
   }
 
   // 4. Purge soft-deleted invoices past retention window (plus their cached PDFs)
   const softDeletedInvoices = await InvoiceModel.collection
     .find(
-      { isDeleted: true, deletedAt: { $lte: softDeleteCutoff } },
+      { status: "DRAFT", isDeleted: true, deletedAt: { $lte: softDeleteCutoff } },
       { projection: { _id: 1, tenantId: 1 } },
     )
     .toArray();

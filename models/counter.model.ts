@@ -6,6 +6,7 @@ export interface ICounter {
   tenantId: Types.ObjectId;
   financialYear: string;
   sequence: number;
+  seeded?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -14,6 +15,7 @@ const counterSchema = new Schema<ICounter>(
   {
     financialYear: { type: String, required: true, trim: true },
     sequence: { type: Number, required: true, default: 0, min: 0 },
+    seeded: { type: Boolean },
   },
   { timestamps: true },
 );

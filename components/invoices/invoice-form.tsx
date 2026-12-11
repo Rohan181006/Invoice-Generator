@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
-  ClipboardCheck,
   Plus,
   Printer,
   Trash2,
@@ -45,6 +44,7 @@ import { determineGstType, type GstType } from "@/lib/gst/calculate";
 import {
   calculateFromForm,
   mergeNotesIntoTerms,
+  ratesForChangedSupply,
   toLibraryParticularInput,
 } from "@/lib/gst/invoice-mapper";
 import {
@@ -83,31 +83,20 @@ type Props = {
   recipients: RecipientOption[];
   issuerStateCode: string;
   issuerProfile?: CompanyProfileValues;
-  suggestedInvoiceNumber?: string;
   defaultTerms: string;
   defaultNotes: string;
   initialInvoice?: InvoiceDetail;
   canEdit?: boolean;
   canDelete?: boolean;
+  canFinalize?: boolean;
 };
 
 type SaveVariables = {
   values: InvoiceFormValues;
-  mode: "manual" | "autosave" | "send";
+  mode: "manual" | "autosave";
 };
 
-const CURRENCY_OPTIONS: SelectOption[] = [
-  {
-    value: "INR",
-    label: "Indian Rupee",
-    leading: <span aria-hidden="true" className="text-base leading-none">🇮🇳</span>,
-  },
-  {
-    value: "USD",
-    label: "US Dollar",
-    leading: <span aria-hidden="true" className="text-base leading-none">🇺🇸</span>,
-  },
-];
+type InvoiceReview = { revision: number; reviewKey: string; model: InvoicePrintModel };
 
 function formatAddressString(recipient?: RecipientOption): string {
   if (!recipient) {
@@ -163,7 +152,7 @@ function buildDefaults(props: Props): InvoiceFormValues {
 
   return {
     recipientId: first?.id ?? "",
-    invoiceNumber: props.suggestedInvoiceNumber ?? "",
+    invoiceNumber: "",
     invoiceDate: new Date().toISOString().slice(0, 10),
     placeOfSupplyStateCode: first?.stateCode ?? props.issuerStateCode,
     gstType,
@@ -457,7 +446,6 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   recipients,
   issuerStateCode,
   issuerProfile,
-  suggestedInvoiceNumber,
   defaultTerms,
   initialInvoice,
   isSaving,
@@ -469,7 +457,6 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   recipients: RecipientOption[];
   issuerStateCode: string;
   issuerProfile: CompanyProfileValues;
-  suggestedInvoiceNumber?: string;
   defaultTerms: string;
   initialInvoice?: InvoiceDetail;
   isSaving: boolean;
@@ -504,7 +491,7 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
     return {
       id: activeInvoiceId ?? "preview",
       invoiceNumber:
-        (deferredValues.invoiceNumber ?? "").trim() || suggestedInvoiceNumber || "DRAFT",
+        (deferredValues.invoiceNumber ?? "").trim() || "DRAFT",
       status: initialInvoice?.status ?? "DRAFT",
       paymentStatus: initialInvoice?.paymentStatus ?? "UNPAID",
       payments: initialInvoice?.payments ?? [],
@@ -533,6 +520,7 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
       },
       recipient: {
         name: deferredValues.recipientName || selectedRecipient?.name || "",
+        addressText: deferredValues.recipientAddressOverride,
         address: selectedRecipient?.address ?? {
           line1: "",
           line2: "",
@@ -610,7 +598,6 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
     issuerProfile,
     issuerStateCode,
     selectedRecipient,
-    suggestedInvoiceNumber,
   ]);
 
   const canPrint = activeInvoiceId || invoiceFormSchema.safeParse(deferredValues).success;
@@ -658,8 +645,13 @@ export function InvoiceForm(props: Props) {
   const [librarySearch, setLibrarySearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [previewOpen, setPreviewOpen] = useState(true);
-  const [currency, setCurrency] = useState("INR");
-  const [sendModalOpen, setSendModalOpen] = useState(false);
+  const [recipientSearch, setRecipientSearch] = useState("");
+  const [selectedSearchRecipient, setSelectedSearchRecipient] = useState<RecipientOption>();
+  const [review, setReview] = useState<InvoiceReview | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pendingDeleteRow, setPendingDeleteRow] = useState<{
     kind: "particular" | "shipment";
     index: number;
@@ -667,11 +659,6 @@ export function InvoiceForm(props: Props) {
   const [expandedItems, setExpandedItems] = useState<Record<number, boolean>>({});
 
   const defaults = useMemo(() => buildDefaults(props), [props]);
-  const [addressDisplay, setAddressDisplay] = useState<string>(() =>
-    formatAddressString(
-      props.recipients.find((r) => r.id === defaults.recipientId) ?? props.recipients[0],
-    ),
-  );
 
   const form = useForm<InvoiceFormValues>({
     resolver: zodResolver(invoiceFormSchema),
@@ -694,13 +681,25 @@ export function InvoiceForm(props: Props) {
   const recipientId = useWatch({ control, name: "recipientId" });
   const placeOfSupply = useWatch({ control, name: "placeOfSupplyStateCode" });
   const gstTypeOverridden = useWatch({ control, name: "gstTypeOverridden" });
+  const gstType = useWatch({ control, name: "gstType" });
   const invoiceDateValue = useWatch({ control, name: "invoiceDate" });
   const signatureEnabled = useWatch({ control, name: "signatureEnabled" });
 
   const selectedRecipient = useMemo(
-    () => props.recipients.find((item) => item.id === recipientId),
-    [props.recipients, recipientId],
+    () => props.recipients.find((item) => item.id === recipientId) ?? selectedSearchRecipient,
+    [props.recipients, recipientId, selectedSearchRecipient],
   );
+  const searchTerm = useDeferredValue(recipientSearch.trim());
+  const recipientSearchQuery = useQuery({
+    queryKey: ["invoice-recipients", props.recipients[0]?.id, searchTerm],
+    enabled: Boolean(searchTerm),
+    queryFn: async ({ signal }) => {
+      const response = await fetch(`/api/recipients?view=options&pageSize=100&search=${encodeURIComponent(searchTerm)}`, { signal });
+      if (!response.ok) throw new Error("Could not search recipients");
+      const { items } = await response.json() as { items: RecipientDetail[] };
+      return items.map((item): RecipientOption => ({ ...item, stateCode: item.address.stateCode }));
+    },
+  });
 
   const prevRecipientIdRef = useRef<string>(defaults.recipientId);
   useEffect(() => {
@@ -711,7 +710,7 @@ export function InvoiceForm(props: Props) {
     setValue("recipientName", selectedRecipient.name, { shouldDirty: true });
     setValue("recipientGstin", selectedRecipient.gstin ?? "", { shouldDirty: true });
     setValue("placeOfSupplyStateCode", selectedRecipient.stateCode, { shouldDirty: true });
-    setAddressDisplay(formatAddressString(selectedRecipient));
+    setValue("recipientAddressOverride", "", { shouldDirty: true });
   }, [recipientId, selectedRecipient, setValue]);
 
   useEffect(() => {
@@ -722,19 +721,28 @@ export function InvoiceForm(props: Props) {
     }
   }, [placeOfSupply, gstTypeOverridden, props.issuerStateCode, setValue]);
 
+  const previousGstType = useRef(defaults.gstType);
+  useEffect(() => {
+    const previous = previousGstType.current;
+    previousGstType.current = gstType;
+    if (previous === gstType) return;
+
+    getValues("particulars").forEach((line, index) => {
+      const rates = ratesForChangedSupply(line, gstType);
+      if (rates) setValue(`particulars.${index}`, { ...line, ...rates }, { shouldDirty: true });
+    });
+  }, [gstType, getValues, setValue]);
+
   const lastSavedRef = useRef<string>(
     props.initialInvoice ? JSON.stringify(props.initialInvoice.values) : "",
   );
+  const savedInvoiceRef = useRef(props.initialInvoice);
 
   const saveMutation = useMutation<InvoiceDetail, Error, SaveVariables>({
     mutationFn: async ({ values: payload }) => {
       const currentId = activeInvoiceIdRef.current;
       const isNew = !currentId;
-      const bodyPayload: InvoiceFormValues =
-        isNew &&
-        (payload.invoiceNumber ?? "").trim() === (props.suggestedInvoiceNumber ?? "").trim()
-          ? { ...payload, invoiceNumber: undefined }
-          : payload;
+      const bodyPayload = isNew ? payload : { ...payload, revision: savedInvoiceRef.current?.revision };
       const response = await fetch(isNew ? "/api/invoices" : `/api/invoices/${currentId}`, {
         method: isNew ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -757,49 +765,59 @@ export function InvoiceForm(props: Props) {
       }
       return data.invoice;
     },
-    onSuccess: async (invoice, variables) => {
+    onSuccess: (invoice, variables) => {
       const isFirstCreate = !activeInvoiceIdRef.current;
       activeInvoiceIdRef.current = invoice.id;
+      savedInvoiceRef.current = invoice;
       setActiveInvoiceId(invoice.id);
       lastSavedRef.current = JSON.stringify(variables.values);
-      if (
-        isFirstCreate &&
-        invoice.invoiceNumber &&
-        invoice.invoiceNumber !== (variables.values.invoiceNumber ?? "").trim()
-      ) {
-        setValue("invoiceNumber", invoice.invoiceNumber, { shouldDirty: false });
-      }
+      const current = invoiceFormSchema.safeParse(getValues());
+      const hasNewEdits = !current.success || JSON.stringify(current.data) !== lastSavedRef.current;
+      setHasUnsavedChanges(hasNewEdits);
       const libraryIds = variables.values.particulars
         .map((line) => line.libraryId)
         .filter((id): id is string => Boolean(id));
       if (libraryIds.length > 0) {
-        await fetch(`/api/recipients/${variables.values.recipientId}/particulars/use`, {
+        void fetch(`/api/recipients/${variables.values.recipientId}/particulars/use`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ids: libraryIds }),
         }).catch(() => undefined);
       }
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      setMessage(variables.mode === "autosave" ? "All changes saved" : "Invoice saved");
+      setMessage(hasNewEdits ? "" : variables.mode === "autosave" ? "All changes saved" : "Invoice saved");
       if (isFirstCreate) {
         window.history.replaceState(null, "", `/invoices/${invoice.id}/edit`);
       }
-      if (variables.mode === "send") {
-        setSendModalOpen(true);
-      }
     },
-    onError: (error) => setMessage(error.message),
+    onError: (error) => {
+      setHasUnsavedChanges(true);
+      setMessage(error.message);
+    },
   });
 
-  const saveMutateRef = useRef(saveMutation.mutate);
+  const saveAsyncRef = useRef(saveMutation.mutateAsync);
   useEffect(() => {
-    saveMutateRef.current = saveMutation.mutate;
-  }, [saveMutation.mutate]);
+    saveAsyncRef.current = saveMutation.mutateAsync;
+  }, [saveMutation.mutateAsync]);
 
-  const savePendingRef = useRef(saveMutation.isPending);
-  useEffect(() => {
-    savePendingRef.current = saveMutation.isPending;
-  }, [saveMutation.isPending]);
+  const saveInFlight = useRef<Promise<InvoiceDetail> | null>(null);
+  const flushDraft = useCallback(async (mode: SaveVariables["mode"]) => {
+    // Re-read the latest editable values after the current request settles.
+    while (saveInFlight.current) await saveInFlight.current.catch(() => undefined);
+    const parsed = invoiceFormSchema.safeParse(getValues());
+    if (!parsed.success) return;
+    if (JSON.stringify(parsed.data) === lastSavedRef.current && savedInvoiceRef.current) {
+      return savedInvoiceRef.current;
+    }
+    const pending = saveAsyncRef.current({ values: parsed.data, mode });
+    saveInFlight.current = pending;
+    try {
+      return await pending;
+    } finally {
+      saveInFlight.current = null;
+    }
+  }, [getValues]);
 
   useEffect(() => {
     if (props.canEdit === false) {
@@ -807,22 +825,13 @@ export function InvoiceForm(props: Props) {
     }
     let timer: number | undefined;
     const subscription = watch(() => {
+      setMessage("");
+      setHasUnsavedChanges(true);
       if (timer !== undefined) {
         window.clearTimeout(timer);
       }
       timer = window.setTimeout(() => {
-        if (savePendingRef.current) {
-          return;
-        }
-        const parsed = invoiceFormSchema.safeParse(getValues());
-        if (!parsed.success) {
-          return;
-        }
-        const snapshot = JSON.stringify(parsed.data);
-        if (snapshot === lastSavedRef.current) {
-          return;
-        }
-        saveMutateRef.current({ values: parsed.data, mode: "autosave" });
+        void flushDraft("autosave").catch(() => undefined);
       }, 1800);
     });
     return () => {
@@ -831,7 +840,7 @@ export function InvoiceForm(props: Props) {
         window.clearTimeout(timer);
       }
     };
-  }, [watch, props.canEdit, getValues]);
+  }, [watch, props.canEdit, flushDraft]);
 
   useEffect(() => {
     if (!recipientId) {
@@ -941,7 +950,9 @@ export function InvoiceForm(props: Props) {
     if (!recipientId) {
       return;
     }
-    const response = await fetch(`/api/invoices/previous?recipientId=${recipientId}`);
+    const params = new URLSearchParams({ recipientId });
+    if (activeInvoiceIdRef.current) params.set("excludeInvoiceId", activeInvoiceIdRef.current);
+    const response = await fetch(`/api/invoices/previous?${params}`);
     if (!response.ok) {
       setMessage("No previous invoice found");
       return;
@@ -981,52 +992,75 @@ export function InvoiceForm(props: Props) {
     [getValues, queryClient, recipientId],
   );
 
-  const submitAsDraft = handleSubmit((payload) =>
-    saveMutation.mutate({ values: payload, mode: "manual" }),
-  );
+  const submitAsDraft = handleSubmit(() => flushDraft("manual").catch(() => undefined));
 
-  const submitAndSend = handleSubmit((payload) =>
-    saveMutation.mutate({ values: payload, mode: "send" }),
-  );
+  const openReview = handleSubmit(async () => {
+    setReviewing(true);
+    setReviewError("");
+    try {
+      const invoice = await flushDraft("manual");
+      if (!invoice) return;
+      const response = await fetch(`/api/invoices/${invoice.id}?review=1`, { cache: "no-store" });
+      const result = await response.json() as InvoiceReview & { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not load the invoice for review");
+      if (result.revision !== invoice.revision) throw new Error("This draft changed in another tab. Reload it before review.");
+      setReview(result);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load the invoice for review");
+    } finally {
+      setReviewing(false);
+    }
+  });
 
-  const saveAsyncRef = useRef(saveMutation.mutateAsync);
-  useEffect(() => {
-    saveAsyncRef.current = saveMutation.mutateAsync;
-  }, [saveMutation.mutateAsync]);
+  async function confirmFinalization() {
+    if (!review || finalizing) return;
+    setFinalizing(true);
+    setReviewError("");
+    try {
+      const { revision, reviewKey, model } = review;
+      const response = await fetch(`/api/invoices/${model.id}/finalize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision, reviewKey }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error ?? "Could not finalize this invoice");
+      setReview(null);
+      setMessage("Invoice finalized");
+      void queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      router.replace(`/invoices/${model.id}/edit`);
+      router.refresh();
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "Could not finalize this invoice");
+    } finally {
+      setFinalizing(false);
+    }
+  }
 
   const openPrintView = useCallback(async () => {
-    const parsed = invoiceFormSchema.safeParse(getValues());
-    if (parsed.success) {
-      const snapshot = JSON.stringify(parsed.data);
-      if (snapshot !== lastSavedRef.current || !activeInvoiceIdRef.current) {
-        try {
-          const saved = await saveAsyncRef.current({ values: parsed.data, mode: "manual" });
-          router.push(`/invoices/${saved.id}/print`);
-          return;
-        } catch {
-          return;
-        }
-      }
+    try {
+      const saved = await flushDraft("manual");
+      if (saved) router.push(`/invoices/${saved.id}/print`);
+      else setMessage("Complete the required fields before opening print preview.");
+    } catch {
+      // The save mutation already shows the actionable error.
     }
-    if (activeInvoiceIdRef.current) {
-      router.push(`/invoices/${activeInvoiceIdRef.current}/print`);
-    }
-  }, [getValues, router]);
+  }, [flushDraft, router]);
 
-  const recipientSelectOptions: SelectOption[] = useMemo(
-    () =>
-      props.recipients.map((recipient) => ({
-        value: recipient.id,
-        label: recipient.name,
-        description: recipient.email || recipient.gstin || `State code ${recipient.stateCode}`,
-        leading: (
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary-soft-foreground">
-            {recipientInitials(recipient.name)}
-          </span>
-        ),
-      })),
-    [props.recipients],
-  );
+  const displayedRecipients = searchTerm ? recipientSearchQuery.data ?? [] : props.recipients;
+  const choices = selectedRecipient && !displayedRecipients.some((item) => item.id === selectedRecipient.id)
+    ? [selectedRecipient, ...displayedRecipients]
+    : displayedRecipients;
+  const recipientSelectOptions: SelectOption[] = choices.map((recipient) => ({
+    value: recipient.id,
+    label: recipient.name,
+    description: recipient.email || recipient.gstin || `State code ${recipient.stateCode}`,
+    leading: (
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary-soft-foreground">
+        {recipientInitials(recipient.name)}
+      </span>
+    ),
+  }));
 
   return (
     <FormProvider {...form}>
@@ -1046,8 +1080,8 @@ export function InvoiceForm(props: Props) {
                 onCheckedChange={setPreviewOpen}
               />
             </label>
-            <span className="text-xs text-muted-foreground">
-              {saveMutation.isPending ? "Saving..." : message || "Autosave active"}
+            <span role="status" className="text-xs text-muted-foreground">
+              {saveMutation.isPending ? "Saving…" : message || (hasUnsavedChanges ? "Unsaved changes" : "Autosave active")}
             </span>
           </div>
 
@@ -1067,15 +1101,13 @@ export function InvoiceForm(props: Props) {
               disabled={props.canEdit === false || saveMutation.isPending}
               onClick={() => void submitAsDraft()}
             >
-              Save as Draft
+              Save draft
             </Button>
-            <Button
-              type="button"
-              disabled={props.canEdit === false || saveMutation.isPending}
-              onClick={() => void submitAndSend()}
-            >
-              Send Invoice
-            </Button>
+            {props.canFinalize && (
+              <Button type="button" disabled={props.canEdit === false || reviewing} onClick={() => void openReview()}>
+                {reviewing ? "Opening review…" : "Review invoice"}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -1103,19 +1135,23 @@ export function InvoiceForm(props: Props) {
                     <Select
                       id="recipientSelect"
                       value={recipientId}
-                      onValueChange={(nextId) =>
-                        setValue("recipientId", nextId, { shouldDirty: true, shouldValidate: true })
-                      }
+                      onValueChange={(nextId) => {
+                        setSelectedSearchRecipient(choices.find((item) => item.id === nextId));
+                        setValue("recipientId", nextId, { shouldDirty: true, shouldValidate: true });
+                        setRecipientSearch("");
+                      }}
                       options={recipientSelectOptions}
+                      search={{ value: recipientSearch, onChange: setRecipientSearch }}
                       placeholder="Select recipient"
                     />
+                    {recipientSearchQuery.isError && <FieldError message="Could not search recipients" />}
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field
                       name="invoiceNumber"
                       label="Invoice number"
-                      placeholder="INV/2026-27/0001"
+                      placeholder="Assigned at finalization"
                     />
 
                     <div className="space-y-1.5">
@@ -1123,7 +1159,7 @@ export function InvoiceForm(props: Props) {
                         htmlFor="invoiceDateTrigger"
                         className="text-xs font-medium text-muted-foreground"
                       >
-                        Due date
+                        Invoice date
                       </Label>
                       <DatePickerInput
                         id="invoiceDateTrigger"
@@ -1149,9 +1185,8 @@ export function InvoiceForm(props: Props) {
                     </Label>
                     <Input
                       id="recipientAddressDisplay"
-                      value={addressDisplay}
-                      onChange={(event) => setAddressDisplay(event.target.value)}
-                      placeholder="Enter new address"
+                      {...register("recipientAddressOverride")}
+                      placeholder={formatAddressString(selectedRecipient) || "Enter a billing address"}
                     />
                   </div>
                 </section>
@@ -1180,18 +1215,8 @@ export function InvoiceForm(props: Props) {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label
-                      htmlFor="currencySelect"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      Currency
-                    </Label>
-                    <Select
-                      id="currencySelect"
-                      value={currency}
-                      onValueChange={setCurrency}
-                      options={CURRENCY_OPTIONS}
-                    />
+                    <p className="text-xs font-medium text-muted-foreground">Currency</p>
+                    <p className="text-sm text-foreground">Indian rupee (INR)</p>
                   </div>
 
                   {libraryOpen && (
@@ -1527,7 +1552,6 @@ export function InvoiceForm(props: Props) {
               recipients={props.recipients}
               issuerStateCode={props.issuerStateCode}
               issuerProfile={props.issuerProfile}
-              suggestedInvoiceNumber={props.suggestedInvoiceNumber}
               defaultTerms={props.defaultTerms}
               initialInvoice={props.initialInvoice}
               isSaving={saveMutation.isPending}
@@ -1581,30 +1605,18 @@ export function InvoiceForm(props: Props) {
         </LazyDialog>
       )}
 
-      {/* Send Invoice Success Modal */}
-      {sendModalOpen && (
-        <LazyDialog open={sendModalOpen} onOpenChange={setSendModalOpen}>
-          <div className="flex flex-col items-center py-2 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-border bg-juniper text-candle shadow-soft">
-              <ClipboardCheck className="h-7 w-7" />
-            </div>
-            <h2 className="mt-5 text-xl font-semibold leading-snug tracking-tight text-heading">
-              Your invoice has been sent successfully 🚀
-            </h2>
-            <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-              Your invoice is saved and ready to view, print, or download as a PDF anytime.
-            </p>
-            <Button
-              type="button"
-              size="lg"
-              className="mt-6 w-full"
-              onClick={() => {
-                setSendModalOpen(false);
-                router.push("/invoices");
-                router.refresh();
-              }}
-            >
-              Back to Invoices
+      {review && (
+        <LazyDialog open onOpenChange={(open) => { if (!open && !finalizing) setReview(null); }} className="max-w-4xl space-y-3">
+          <h2 className="pr-10 text-xl font-semibold text-heading">Review invoice</h2>
+          <p className="text-sm text-muted-foreground">Check the saved invoice. Finalizing locks the details for printing and payment.</p>
+          <div tabIndex={0} aria-label="Saved invoice preview" className="max-h-[55vh] overflow-auto rounded-md border border-border">
+            <InvoiceDocument model={review.model} preview />
+          </div>
+          {reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" disabled={finalizing} onClick={() => setReview(null)}>Back to editing</Button>
+            <Button type="button" disabled={finalizing} onClick={() => void confirmFinalization()}>
+              {finalizing ? "Finalizing…" : "Finalize invoice"}
             </Button>
           </div>
         </LazyDialog>

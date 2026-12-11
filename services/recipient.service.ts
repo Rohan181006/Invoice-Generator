@@ -10,8 +10,6 @@ import {
   buildTenantFilter,
   scopedCount,
   scopedCreate,
-  scopedDeleteMany,
-  scopedDeleteOne,
   scopedFind,
   scopedFindById,
   scopedFindOneAndUpdate,
@@ -19,7 +17,6 @@ import {
 } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { RecipientModel, type IRecipient } from "@/models/recipient.model";
-import { RecipientParticularModel } from "@/models/recipient-particular.model";
 import type { RecipientInput } from "@/schemas/recipient";
 import { writeAuditLog } from "./audit.service";
 
@@ -43,10 +40,11 @@ function escapeRegex(value: string): string {
 export function buildRecipientFilter(ctx: TenantContext, search?: string): FilterQuery<IRecipient> {
   const term = search?.trim();
   if (!term) {
-    return buildTenantFilter<IRecipient>(ctx);
+    return buildTenantFilter<IRecipient>(ctx, { archivedAt: { $exists: false } });
   }
   const pattern = new RegExp(`^${escapeRegex(term)}`, "i");
   return buildTenantFilter<IRecipient>(ctx, {
+    archivedAt: { $exists: false },
     $or: [{ name: pattern }, { gstin: pattern }, { email: pattern }],
   });
 }
@@ -90,17 +88,21 @@ export const listRecipientOptions = cache(
       ["recipient-options", ctx.tenantId],
       [recipientsTag(ctx.tenantId)],
       60,
-      async () => {
-        await connectToDatabase();
-        const documents = await scopedFind(RecipientModel, ctx, {})
-          .select("_id name shortForm gstin email phone address")
-          .sort({ createdAt: -1 })
-          .limit(100)
-          .lean();
-        return documents.map(toRecipientDetail);
-      },
+      () => searchRecipientOptions(ctx, { pageSize: 100 }),
     ),
 );
+
+export async function searchRecipientOptions(ctx: TenantContext, params: RecipientListParams): Promise<RecipientDetail[]> {
+  await connectToDatabase();
+  const pageSize = normalizePageSize(params.pageSize);
+  const documents = await scopedFind(RecipientModel, ctx, buildRecipientFilter(ctx, params.search))
+    .select("_id name shortForm gstin email phone address")
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((normalizePage(params.page) - 1) * pageSize)
+    .limit(pageSize)
+    .lean();
+  return documents.map(toRecipientDetail);
+}
 
 export async function getRecipient(ctx: TenantContext, id: string): Promise<RecipientDetail> {
   await connectToDatabase();
@@ -137,7 +139,7 @@ export async function updateRecipient(
   const recipient = await scopedFindOneAndUpdate(
     RecipientModel,
     ctx,
-    { _id: toObjectId(id, "recipientId") },
+    { _id: toObjectId(id, "recipientId"), archivedAt: { $exists: false } },
     { $set: input },
   ).lean();
 
@@ -159,12 +161,12 @@ export async function updateRecipient(
 export async function deleteRecipient(ctx: TenantContext, id: string): Promise<void> {
   await connectToDatabase();
   const recipientId = toObjectId(id, "recipientId");
-  const result = await scopedDeleteOne(RecipientModel, ctx, { _id: recipientId });
-  if (result.deletedCount === 0) {
+  const archived = await scopedFindOneAndUpdate(RecipientModel, ctx,
+    { _id: recipientId, archivedAt: { $exists: false } }, { $set: { archivedAt: new Date() } },
+  );
+  if (!archived) {
     throw new NotFoundError("Recipient not found");
   }
-
-  await scopedDeleteMany(RecipientParticularModel, ctx, { recipientId });
 
   await writeAuditLog({
     tenantId: ctx.tenantId,

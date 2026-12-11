@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -118,6 +119,7 @@ async function main() {
     const payRes = await page.request.post(`${BASE_URL}/api/invoices/${invoice.id}/payments`, {
       headers: { Origin: BASE_URL },
       data: {
+        requestId: randomUUID(),
         amountRupees: grandTotalPaise / 100,
         paidAt: today,
         mode: "NEFT",

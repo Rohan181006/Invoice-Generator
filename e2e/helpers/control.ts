@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 
-export const CTRL_URL = "http://127.0.0.1:4198";
-export const APP_ORIGIN = process.env.E2E_BASE_URL ?? "http://localhost:3299";
+export const CTRL_URL = `http://127.0.0.1:${process.env.E2E_CTRL_PORT ?? "4198"}`;
+export const APP_ORIGIN = process.env.E2E_BASE_URL ?? `http://localhost:${process.env.E2E_PORT ?? "3299"}`;
 
 export async function apiPost<T = unknown>(
   page: Page,

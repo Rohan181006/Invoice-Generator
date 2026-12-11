@@ -302,22 +302,18 @@ export async function completePasswordReset(input: {
   const now = new Date();
   const tokenHash = hashResetToken(input.rawToken);
 
-  const consumedToken = await PasswordResetTokenModel.findOneAndUpdate(
-    {
-      tokenHash,
-      consumedAt: { $exists: false },
-      expiresAt: { $gt: now },
-    },
-    { $set: { consumedAt: now } },
-    { new: true },
-  ).lean();
+  const resetToken = await PasswordResetTokenModel.findOne({
+    tokenHash,
+    consumedAt: { $exists: false },
+    expiresAt: { $gt: now },
+  }).lean();
 
-  if (!consumedToken) {
+  if (!resetToken) {
     throw new ValidationError("Invalid or expired reset session");
   }
 
   const existingUser = await UserModel.findOne({
-    _id: consumedToken.userId,
+    _id: resetToken.userId,
     isActive: true,
   })
     .select("_id email tenantId emailVerified")
@@ -328,11 +324,20 @@ export async function completePasswordReset(input: {
   }
 
   const passwordHash = await bcrypt.hash(parsedPassword.data, BCRYPT_ROUNDS);
-  await UserModel.updateOne(
-    { _id: existingUser._id },
+  const completedAt = new Date();
+  if (resetToken.expiresAt <= completedAt) {
+    throw new ValidationError("Invalid or expired reset session");
+  }
+  const update = await UserModel.updateOne(
+    {
+      _id: existingUser._id,
+      isActive: true,
+      $or: [{ lastPasswordResetAt: { $exists: false } }, { lastPasswordResetAt: { $lt: resetToken.createdAt } }],
+    },
     {
       $set: {
         passwordHash,
+        lastPasswordResetAt: completedAt,
         ...(existingUser.emailVerified ? {} : { emailVerified: now }),
       },
       $addToSet: { authProviders: "credentials" },
@@ -340,7 +345,15 @@ export async function completePasswordReset(input: {
     },
   );
 
+  if (update.modifiedCount !== 1) throw new ValidationError("Invalid or expired reset session");
+
   invalidateUserSessionCache(existingUser._id.toString());
+
+  // The password write fences token replays even if marking the token fails.
+  await PasswordResetTokenModel.updateMany(
+    { userId: resetToken.userId, createdAt: { $lte: completedAt }, consumedAt: { $exists: false } },
+    { $set: { consumedAt: completedAt } },
+  ).catch(() => console.error("Could not mark completed password reset tokens"));
 
   if (existingUser.tenantId) {
     await writeAuditLog({
@@ -349,7 +362,8 @@ export async function completePasswordReset(input: {
       action: "PASSWORD_RESET",
       entity: "User",
       entityId: existingUser._id.toString(),
-    });
+    }, { id: resetToken._id.toString(), timestamp: completedAt })
+      .catch(() => console.error("Could not write password reset audit entry"));
   }
 
   const confirmation = passwordChangedEmailTemplate();

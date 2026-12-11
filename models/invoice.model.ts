@@ -56,6 +56,9 @@ export interface IInvoiceTotals {
 
 export interface IInvoicePayment {
   _id: Types.ObjectId;
+  requestId?: string;
+  auditPending?: boolean;
+  recordedAt?: Date;
   amount: number;
   paidAt: Date;
   mode: PaymentMode;
@@ -79,6 +82,7 @@ export interface IIssuerSnapshot {
 export interface IRecipientSnapshot {
   name: string;
   address: IAddress;
+  addressText?: string;
   gstin: string;
   email: string;
   phone: string;
@@ -97,6 +101,7 @@ export interface IInvoice {
   recipientId: Types.ObjectId;
   status: InvoiceStatus;
   paymentStatus: PaymentStatus;
+  revision?: number;
   invoiceNumber?: string;
   invoiceDate: Date;
   placeOfSupplyStateCode: string;
@@ -106,6 +111,7 @@ export interface IInvoice {
   issuerBillNumber: string;
   recipientName: string;
   recipientGstin: string;
+  recipientAddressOverride?: string;
   shipmentRows: IShipmentRow[];
   particulars: IInvoiceParticular[];
   totals: IInvoiceTotals;
@@ -113,6 +119,9 @@ export interface IInvoice {
   issuerSnapshot?: IIssuerSnapshot;
   recipientSnapshot?: IRecipientSnapshot;
   bankSnapshot?: IBankSnapshot;
+  snapshotVersion?: number;
+  termsSnapshot?: string;
+  accentColorSnapshot?: string;
   payments: IInvoicePayment[];
   signatureEnabled: boolean;
   terms: string;
@@ -178,6 +187,9 @@ const totalsSchema = new Schema<IInvoiceTotals>(
 
 const paymentSchema = new Schema<IInvoicePayment>(
   {
+    requestId: { type: String },
+    auditPending: { type: Boolean },
+    recordedAt: { type: Date },
     amount: { type: Number, required: true, min: 0 },
     paidAt: { type: Date, required: true, default: () => new Date() },
     mode: { type: String, enum: PAYMENT_MODES, required: true, default: "OTHER" },
@@ -207,6 +219,7 @@ const recipientSnapshotSchema = new Schema<IRecipientSnapshot>(
   {
     name: { type: String, required: true },
     address: { type: addressSchema, required: true },
+    addressText: { type: String },
     gstin: { type: String, default: "" },
     email: { type: String, default: "" },
     phone: { type: String, default: "" },
@@ -229,6 +242,7 @@ const invoiceSchema = new Schema<IInvoice>(
     recipientId: { type: Schema.Types.ObjectId, ref: "Recipient", required: true },
     status: { type: String, enum: INVOICE_STATUSES, required: true, default: "DRAFT" },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, required: true, default: "UNPAID" },
+    revision: { type: Number, min: 0, default: 0 },
     invoiceNumber: { type: String },
     invoiceDate: { type: Date, required: true, default: () => new Date() },
     placeOfSupplyStateCode: { type: String, required: true, trim: true },
@@ -238,6 +252,7 @@ const invoiceSchema = new Schema<IInvoice>(
     issuerBillNumber: { type: String, default: "", trim: true },
     recipientName: { type: String, required: true, trim: true },
     recipientGstin: { type: String, default: "", trim: true, uppercase: true },
+    recipientAddressOverride: { type: String, trim: true },
     shipmentRows: { type: [shipmentRowSchema], default: [] },
     particulars: { type: [particularSchema], default: [] },
     totals: { type: totalsSchema, required: true, default: () => ({}) },
@@ -245,6 +260,9 @@ const invoiceSchema = new Schema<IInvoice>(
     issuerSnapshot: { type: issuerSnapshotSchema },
     recipientSnapshot: { type: recipientSnapshotSchema },
     bankSnapshot: { type: bankSnapshotSchema },
+    snapshotVersion: { type: Number },
+    termsSnapshot: { type: String },
+    accentColorSnapshot: { type: String },
     payments: { type: [paymentSchema], default: [] },
     signatureEnabled: { type: Boolean, default: true },
     terms: { type: String, default: "", trim: true },
@@ -272,7 +290,7 @@ invoiceSchema.index({ tenantId: 1, status: 1, invoiceDate: -1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, createdAt: -1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, updatedAt: -1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, invoiceNumber: 1 });
-invoiceSchema.index({ tenantId: 1, isDeleted: 1, "totals.paymentStatus": 1, createdAt: -1 });
+invoiceSchema.index({ tenantId: 1, isDeleted: 1, paymentStatus: 1, updatedAt: -1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, recipientName: 1 });
 invoiceSchema.index({ invoiceNumber: "text", recipientName: "text" });
 
@@ -284,7 +302,8 @@ const existingShipmentPath = existingInvoiceModel?.schema.path("shipmentRows") a
 if (
   existingInvoiceModel &&
   (!existingShipmentPath?.schema?.path("beSbDate") ||
-    !existingInvoiceModel.schema.path("gmrWarehouseCharges"))
+    !existingInvoiceModel.schema.path("gmrWarehouseCharges") ||
+    !existingInvoiceModel.schema.path("snapshotVersion"))
 ) {
   delete models.Invoice;
 }

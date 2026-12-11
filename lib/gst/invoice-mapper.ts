@@ -28,6 +28,7 @@ export type InvoiceDraft = {
   issuerBillNumber: string;
   recipientName: string;
   recipientGstin: string;
+  recipientAddressOverride?: string;
   shipmentRows: Array<Omit<IShipmentRow, "_id">>;
   particulars: Array<Omit<IInvoiceParticular, "_id">>;
   totals: IInvoiceTotals;
@@ -114,15 +115,31 @@ export function resolveGstType(
     : determineGstType(issuerStateCode, values.placeOfSupplyStateCode);
 }
 
+export function ratesForChangedSupply(line: InvoiceParticularFormValue, gstType: GstType) {
+  if (line.taxType !== "TAXABLE") return;
+  if (gstType === "INTER_STATE" && !line.igstPercent && (line.cgstPercent || line.sgstPercent)) {
+    return { igstPercent: bpsToPercent(percentToBps(line.cgstPercent) + percentToBps(line.sgstPercent)) };
+  }
+  if (gstType === "INTRA_STATE" && !line.cgstPercent && !line.sgstPercent && line.igstPercent) {
+    const total = percentToBps(line.igstPercent);
+    const central = Math.floor(total / 2);
+    return { cgstPercent: bpsToPercent(central), sgstPercent: bpsToPercent(total - central) };
+  }
+}
+
 export function toInvoiceDraft(values: InvoiceFormValues, issuerStateCode: string): InvoiceDraft {
   const gstType = resolveGstType(values, issuerStateCode);
+  const lines = gstType === values.gstType ? values.particulars : values.particulars.map((line) => ({
+    ...line,
+    ...ratesForChangedSupply(line, gstType),
+  }));
   const calculation = calculateInvoice({
-    lines: toCalculationLines(values),
+    lines: toCalculationLines({ ...values, particulars: lines }),
     gstType,
     advancePaid: rupeesToPaise(values.advancePaidRupees),
   });
 
-  const particulars = values.particulars.map((line, index) => {
+  const particulars = lines.map((line, index) => {
     const amount = rupeesToPaise(line.amountRupees);
     const cgstRate = percentToBps(line.cgstPercent);
     const sgstRate = percentToBps(line.sgstPercent);
@@ -183,6 +200,7 @@ export function toInvoiceDraft(values: InvoiceFormValues, issuerStateCode: strin
     issuerBillNumber: values.issuerBillNumber ?? "",
     recipientName: values.recipientName,
     recipientGstin: values.recipientGstin,
+    ...(values.recipientAddressOverride === undefined ? {} : { recipientAddressOverride: values.recipientAddressOverride }),
     shipmentRows,
     particulars,
     totals,
@@ -224,6 +242,7 @@ export function toInvoiceFormValues(
     | "issuerBillNumber"
     | "recipientName"
     | "recipientGstin"
+    | "recipientAddressOverride"
     | "shipmentRows"
     | "particulars"
     | "totals"
@@ -244,6 +263,7 @@ export function toInvoiceFormValues(
     issuerBillNumber: invoice.issuerBillNumber,
     recipientName: invoice.recipientName,
     recipientGstin: invoice.recipientGstin || "",
+    recipientAddressOverride: invoice.recipientAddressOverride ?? "",
     advancePaidRupees: options?.resetAdvance ? 0 : paiseToRupees(invoice.totals.advancePaid),
     signatureEnabled: invoice.signatureEnabled,
     terms: mergeNotesIntoTerms(invoice.terms, invoice.notes),

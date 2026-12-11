@@ -16,7 +16,7 @@ import { getInvoicePrintModel } from "@/services/invoice-print.service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RENDER_VERSION = "pdf-v2";
+const RENDER_VERSION = "pdf-v3";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
