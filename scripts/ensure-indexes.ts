@@ -9,6 +9,7 @@ import {
 } from "@/models/password-reset.model";
 import { RecipientParticularModel } from "@/models/recipient-particular.model";
 import { RecipientModel } from "@/models/recipient.model";
+import { SignupVerificationModel } from "@/models/signup-verification.model";
 import { UserModel } from "@/models/user.model";
 
 if (process.env.MONGODB_URI === undefined) {
@@ -66,6 +67,7 @@ async function main() {
     UserModel.createIndexes(),
     PasswordResetRequestModel.createIndexes(),
     PasswordResetTokenModel.createIndexes(),
+    SignupVerificationModel.createIndexes(),
     ensureGridFsIndexes(),
   ]);
 

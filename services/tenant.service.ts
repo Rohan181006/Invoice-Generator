@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { Types } from "mongoose";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import { companyTag, dashboardTag, safeRevalidateTag } from "@/lib/cache/tags";
 import { toCompanyProfileValues } from "@/lib/company/profile";
@@ -6,6 +7,7 @@ import { connectToDatabase } from "@/lib/db/mongoose";
 import { ConflictError, ForbiddenError } from "@/lib/errors";
 import type { AuthSessionUser } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
+import { AuditLogModel } from "@/models/audit-log.model";
 import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import type { SignupInput } from "@/schemas/auth";
@@ -15,7 +17,7 @@ import { updateCompanyProfile } from "./company.service";
 
 const BCRYPT_ROUNDS = 12;
 
-export async function createTenantWithOwner(input: SignupInput) {
+export async function createTenantWithOwner(input: SignupInput, options?: { emailVerified?: Date }) {
   await connectToDatabase();
 
   const email = input.email.toLowerCase().trim();
@@ -23,21 +25,32 @@ export async function createTenantWithOwner(input: SignupInput) {
     throw new ConflictError("An account with this email already exists");
   }
 
-  const tenant = await TenantModel.create({
-    name: input.companyName,
-    companyProfile: {
-      name: input.companyName,
-    },
-    onboardingCompleted: false,
-  });
+  const tenantId = new Types.ObjectId();
+  const ownerId = new Types.ObjectId();
+  const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
 
   try {
-    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    const tenant = await TenantModel.create({
+      _id: tenantId,
+      name: input.companyName,
+      companyProfile: { name: input.companyName },
+      onboardingCompleted: false,
+    });
+    // Provisioning and its audit entry must exist before the owner can sign in.
+    await writeAuditLog({
+      tenantId: tenantId.toString(),
+      userId: ownerId.toString(),
+      action: "SIGNUP",
+      entity: "Tenant",
+      entityId: tenantId.toString(),
+    });
     const owner = await UserModel.create({
-      tenantId: tenant._id,
+      _id: ownerId,
+      tenantId,
       name: input.name,
       email,
       passwordHash,
+      emailVerified: options?.emailVerified,
       authProviders: ["credentials"],
       onboardingComplete: false,
       sessionVersion: 0,
@@ -45,17 +58,21 @@ export async function createTenantWithOwner(input: SignupInput) {
       isActive: true,
     });
 
-    await writeAuditLog({
-      tenantId: tenant._id.toString(),
-      userId: owner._id.toString(),
-      action: "SIGNUP",
-      entity: "Tenant",
-      entityId: tenant._id.toString(),
-    });
-
     return { tenant, owner };
   } catch (error) {
-    await TenantModel.deleteOne({ _id: tenant._id });
+    // A database acknowledgement can be lost after the owner insert commits.
+    const owner = await UserModel.findById(ownerId);
+    if (owner) {
+      const tenant = await TenantModel.findById(tenantId);
+      if (tenant) return { tenant, owner };
+    }
+    await Promise.all([
+      AuditLogModel.deleteOne({ tenantId, userId: ownerId, action: "SIGNUP" }),
+      TenantModel.deleteOne({ _id: tenantId }),
+    ]);
+    if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
+      throw new ConflictError("An account with this email already exists");
+    }
     throw error;
   }
 }

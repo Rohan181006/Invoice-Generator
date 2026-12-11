@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPdfRenderOrigin } from "@/lib/pdf/origin";
 
 export type DeploymentMode = "PUBLIC" | "PRIVATE";
 
@@ -14,9 +15,15 @@ function hasPlaceholderValue(val: string | undefined): boolean {
   return PLACEHOLDER_TOKENS.some((token) => lower.includes(token));
 }
 
+const deploymentModeSchema = z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC");
+const authSecretSchema = z
+  .string()
+  .min(16, "AUTH_SECRET must be at least 16 characters")
+  .refine((val) => !hasPlaceholderValue(val), "AUTH_SECRET still contains a placeholder value");
+
 const serverEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).optional(),
-  DEPLOYMENT_MODE: z.enum(["PUBLIC", "PRIVATE"]).default("PUBLIC"),
+  DEPLOYMENT_MODE: deploymentModeSchema,
   ALLOWED_EMAILS: z.string().optional(),
   MAINTENANCE_MODE: z.enum(["true", "false"]).optional(),
   MONGODB_URI: z
@@ -28,12 +35,9 @@ const serverEnvSchema = z.object({
       "MONGODB_URI must start with mongodb:// or mongodb+srv://",
     )
     .refine((val) => !hasPlaceholderValue(val), "MONGODB_URI still contains a placeholder value"),
-  AUTH_SECRET: z
-    .string()
-    .trim()
-    .min(16, "AUTH_SECRET must be at least 16 characters")
-    .refine((val) => !hasPlaceholderValue(val), "AUTH_SECRET still contains a placeholder value"),
+  AUTH_SECRET: authSecretSchema,
   AUTH_URL: z.string().trim().url("AUTH_URL must be a valid URL").optional(),
+  PDF_RENDER_ORIGIN: z.string().refine(isPdfRenderOrigin, "Expected an HTTP(S) origin").optional(),
   NEXT_PUBLIC_APP_URL: z
     .string()
     .trim()
@@ -49,7 +53,20 @@ const serverEnvSchema = z.object({
 });
 
 export function getDeploymentMode(env: NodeJS.ProcessEnv = process.env): DeploymentMode {
-  return env.DEPLOYMENT_MODE?.trim().toUpperCase() === "PRIVATE" ? "PRIVATE" : "PUBLIC";
+  const parsed = deploymentModeSchema.safeParse(env.DEPLOYMENT_MODE?.trim().toUpperCase());
+  if (!parsed.success) {
+    throw new Error("Invalid server environment configuration: DEPLOYMENT_MODE must be PUBLIC or PRIVATE");
+  }
+  return parsed.data;
+}
+
+function readAuthSecret(env: NodeJS.ProcessEnv): string {
+  return env.AUTH_SECRET?.trim() || env.NEXTAUTH_SECRET?.trim() || "";
+}
+
+export function getConfiguredAuthSecret(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const parsed = authSecretSchema.safeParse(readAuthSecret(env));
+  return parsed.success ? parsed.data : undefined;
 }
 
 export function isPrivateDeployment(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -87,15 +104,15 @@ export function isEmailAllowedForDeployment(
  * Throws an actionable error if required config is missing or still uses placeholder defaults.
  */
 export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
-  const normalizedAuthSecret = env.AUTH_SECRET?.trim() || env.NEXTAUTH_SECRET?.trim() || "";
   const candidate = {
     NODE_ENV: env.NODE_ENV?.trim() || undefined,
-    DEPLOYMENT_MODE: getDeploymentMode(env),
+    DEPLOYMENT_MODE: env.DEPLOYMENT_MODE?.trim().toUpperCase(),
     ALLOWED_EMAILS: env.ALLOWED_EMAILS,
     MAINTENANCE_MODE: env.MAINTENANCE_MODE?.trim().toLowerCase() || undefined,
     MONGODB_URI: env.MONGODB_URI,
-    AUTH_SECRET: normalizedAuthSecret,
+    AUTH_SECRET: readAuthSecret(env),
     AUTH_URL: env.AUTH_URL?.trim() || undefined,
+    PDF_RENDER_ORIGIN: env.PDF_RENDER_ORIGIN?.trim() || undefined,
     NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL?.trim() || undefined,
     AUTH_GOOGLE_ID: env.AUTH_GOOGLE_ID,
     AUTH_GOOGLE_SECRET: env.AUTH_GOOGLE_SECRET,
@@ -149,7 +166,7 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     const invalid = emails.filter((e) => !emailValidator.safeParse(e).success);
     if (invalid.length > 0) {
       throw new Error(
-        `Invalid server environment configuration:\n  - ALLOWED_EMAILS contains invalid email(s): ${invalid.join(", ")}`,
+        "Invalid server environment configuration:\n  - ALLOWED_EMAILS contains an invalid email address",
       );
     }
   }

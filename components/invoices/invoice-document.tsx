@@ -86,21 +86,21 @@ function uniformRateSuffix(rates: number[]): string {
   return positive.every((rate) => rate === first) ? ` ${bpsToPercent(first)}%` : "";
 }
 
-function tenantFileSrc(fileId: string, fileToken?: string): string {
-  return fileToken
-    ? `/api/files/${fileId}?pdfToken=${encodeURIComponent(fileToken)}`
-    : `/api/files/${fileId}`;
+function tenantFileSrc(fileId: string): string | undefined {
+  return fileId ? `/api/files/${fileId}` : undefined;
 }
 
 export const InvoiceDocument = memo(function InvoiceDocument({
   model,
   preview = false,
-  fileToken,
+  imageSources,
 }: {
   model: InvoicePrintModel;
   preview?: boolean;
-  fileToken?: string;
+  imageSources?: { logo?: string; signature?: string };
 }) {
+  const logo = imageSources ? imageSources.logo : tenantFileSrc(model.issuer.logoFileId);
+  const signature = imageSources ? imageSources.signature : tenantFileSrc(model.issuer.signatureFileId);
   const customAccent =
     model.accentColor?.toUpperCase() !== DEFAULT_ACCENT_COLOR.toUpperCase()
       ? ({ "--invoice-accent": model.accentColor } as CSSProperties)
@@ -128,9 +128,9 @@ export const InvoiceDocument = memo(function InvoiceDocument({
       {/* Top header */}
       <div className="doc-topline">
         <div className="flex items-start gap-3">
-          {model.issuer.logoFileId ? (
+          {logo ? (
             <Image
-              src={tenantFileSrc(model.issuer.logoFileId, fileToken)}
+              src={logo}
               alt="Company logo"
               width={48}
               height={48}
@@ -385,9 +385,9 @@ export const InvoiceDocument = memo(function InvoiceDocument({
         </div>
 
         <div className="doc-ink-muted text-center text-[8.5pt]">
-          {model.signatureEnabled && model.issuer.signatureFileId ? (
+          {model.signatureEnabled && signature ? (
             <Image
-              src={tenantFileSrc(model.issuer.signatureFileId, fileToken)}
+              src={signature}
               alt="Authorised signature"
               width={130}
               height={46}

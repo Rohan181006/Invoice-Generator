@@ -32,7 +32,7 @@ GST-compliant, multi-tenant or single-company invoice generator for Indian busin
 The application supports both deployment modes via `DEPLOYMENT_MODE`:
 
 - `DEPLOYMENT_MODE=PUBLIC` (default): Standard SaaS sign-up and Google OAuth provisioning; publishes `/legal`, `/terms`, `/privacy`, `/dpa`, `/subprocessors`, `/cookies`, `/security`. Before building a live `PUBLIC` launch release, replace every `[[...]]` placeholder in `legal.config.ts` (`npm run build` fails automatically if any remain unless `ALLOW_LEGAL_PLACEHOLDERS=1` is explicitly passed for pre-launch staging builds).
-- `DEPLOYMENT_MODE=PRIVATE`: Restricts credentials sign-up, credentials sign-in, and Google OAuth strictly to comma-separated addresses listed in `ALLOWED_EMAILS`, renders `"Internal use only"` in app and auth footers, and skips the public legal placeholder build check.
+- `DEPLOYMENT_MODE=PRIVATE`: Restricts credentials sign-up, credentials sign-in, and Google OAuth to addresses in `ALLOWED_EMAILS`. New password accounts require an emailed verification code using the configured SMTP transport. This mode renders `"Internal use only"` in app and auth footers and skips the public legal placeholder build check.
 
 ---
 
@@ -48,6 +48,7 @@ All required environment variables are validated at server startup via Zod (`lib
 | `MONGODB_URI` | Yes | MongoDB connection URI (`mongodb://` or `mongodb+srv://`). |
 | `AUTH_SECRET` | Yes | Min 16 chars (32 random bytes base64 recommended) for Auth.js JWT + PDF token HMAC. |
 | `AUTH_URL` | Prod recommended | Canonical origin (`https://invoices.yourdomain.com`). Enables `Secure` cookies on `https://`. |
+| `PDF_RENDER_ORIGIN` | No | Trusted HTTP(S) origin for Chromium. Defaults to `AUTH_URL` or `NEXTAUTH_URL`, then local loopback on `PORT` (default `3000`). Set explicitly if Chromium must use a different origin. |
 | `NEXT_PUBLIC_APP_URL` | No | Public app base URL for links inside export/reset emails. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | If using Google login | Must both be set together. Redirect URI: `<AUTH_URL>/api/auth/callback/google`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Yes in production | Transactional email transport used by password reset and privacy notifications. If omitted in local development, emails log to stdout and the password-reset code is shown on the verify page. Production requires SMTP for password reset to deliver codes. |
@@ -90,7 +91,7 @@ docker run -d --name invoice-studio -p 3000:3000 --env-file .env.production invo
 ### Creating the First Production Admin / Owner
 - Ensure **no default accounts** exist (`scripts/seed.ts` refuses to run in `NODE_ENV=production`).
 - If `DEPLOYMENT_MODE=PRIVATE`, add the owner's email to `ALLOWED_EMAILS` first.
-- Open `/sign-up` (or sign in via Google OAuth), create the workspace owner account, and complete the 4-step Company Setup wizard (`/onboarding`).
+- Open `/sign-up` (or sign in via Google OAuth), create the workspace owner account, and complete the Company Setup wizard (`/onboarding`). In `PRIVATE` mode with password signup, enter the code sent to the owner's email before account creation.
 
 ---
 

@@ -3,7 +3,6 @@ import { headers } from "next/headers";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { AppError } from "@/lib/errors";
 import { getTenantFile } from "@/lib/gridfs/files";
-import { verifyPdfRenderToken } from "@/lib/pdf/token";
 import { ServerTimingCollector } from "@/lib/perf/timing";
 import { getTenantContext } from "@/lib/tenancy/context";
 
@@ -15,22 +14,11 @@ function errorResponse(error: unknown) {
   return Response.json({ error: "Internal server error" }, { status: 500 });
 }
 
-export async function GET(request: Request, context: { params: Promise<{ fileId: string }> }) {
+export async function GET(_request: Request, context: { params: Promise<{ fileId: string }> }) {
   const timing = new ServerTimingCollector();
   try {
     const { fileId } = await context.params;
-    const url = new URL(request.url);
-    const pdfToken = url.searchParams.get("pdfToken");
-
-    const tenantContext = await timing.measure("auth", async () => {
-      if (pdfToken) {
-        const verified = verifyPdfRenderToken(pdfToken);
-        if (verified) {
-          return verified;
-        }
-      }
-      return getTenantContext();
-    });
+    const tenantContext = await timing.measure("auth", () => getTenantContext());
 
     await connectToDatabase();
     const file = await timing.measure("gridfs_read", () => getTenantFile(tenantContext, fileId));

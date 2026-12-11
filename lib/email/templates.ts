@@ -6,19 +6,23 @@ const BRAND = {
   coral: "#7D2826",
 } as const;
 
-export function verificationCodeEmailTemplate(input: { code: string }): {
+export function verificationCodeEmailTemplate(input: { code: string; purpose?: "signup" }): {
   subject: string;
   html: string;
   text: string;
 } {
   const safeCode = input.code.replace(/[^0-9]/g, "").slice(0, 6);
   const subject = "Your Invoice Studio verification code";
+  const instruction = input.purpose === "signup"
+    ? "Use this 6-digit code to verify your email and create your Invoice Studio account."
+    : "Use this 6-digit code to verify your email and reset your password.";
 
   const text = [
     "Your Invoice Studio verification code",
     "",
     `Verification code: ${safeCode}`,
     "",
+    ...(input.purpose === "signup" ? [instruction, ""] : []),
     "This code expires in 10 minutes.",
     "If you didn't request this, you can ignore this email.",
   ].join("\n");
@@ -36,7 +40,7 @@ export function verificationCodeEmailTemplate(input: { code: string }): {
             Your verification code
           </h1>
           <p style="margin:0 0 22px;font-size:15px;line-height:1.5;color:${BRAND.juniper};">
-            Use this 6-digit code to verify your email and reset your password.
+            ${instruction}
           </p>
           <div style="margin:0 auto 22px;max-width:260px;padding:18px 20px;background-color:${BRAND.candle};border:2px solid ${BRAND.coral};border-radius:14px;font-size:32px;font-weight:700;letter-spacing:0.28em;color:${BRAND.juniper};">
             ${safeCode}

@@ -1,9 +1,10 @@
 import "./setup";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { Types } from "mongoose";
 import { POST as signupHandler } from "@/app/api/auth/signup/route";
+import { POST as requestSignupCode } from "@/app/api/auth/signup/verification/route";
 import { GET as listInvoicesHandler, POST as createInvoiceHandler } from "@/app/api/invoices/route";
 import { POST as finalizeInvoiceHandler } from "@/app/api/invoices/[id]/finalize/route";
 import { PATCH as patchCompanyHandler } from "@/app/api/company/profile/route";
@@ -15,7 +16,9 @@ import { resolveGoogleUser } from "@/lib/auth/google-account";
 import { resetRateLimit } from "@/lib/auth/rate-limit";
 import { setEmailHookForTest, type SendEmailInput } from "@/lib/email";
 import { getUserSessionState } from "@/lib/auth/session-state";
+import { AuditLogModel } from "@/models/audit-log.model";
 import { PasswordResetRequestModel } from "@/models/password-reset.model";
+import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import { createTenantWithOwner } from "@/services/tenant.service";
 import { VALID_COMPANY_FIXTURE } from "../fixtures/invoice-fixtures";
@@ -45,9 +48,17 @@ beforeEach(async () => {
     sentEmails.push(msg);
   });
   resetRateLimit("signup:127.0.0.1");
+  resetRateLimit("signup:unknown");
+  resetRateLimit("signup-verification:127.0.0.1");
+  resetRateLimit("signup-verification:unknown");
   resetRateLimit("pw-request-ip:127.0.0.1");
   resetRateLimit("pw-verify-ip:127.0.0.1");
   resetRateLimit("pw-reset-ip:127.0.0.1");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -78,6 +89,57 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
       }),
     );
     expect(res2.status).toBe(409);
+  });
+
+  it("provisions a private owner after the signup mailbox confirms the code", async () => {
+    vi.stubEnv("DEPLOYMENT_MODE", "PRIVATE");
+    vi.stubEnv("ALLOWED_EMAILS", "private.owner@example.com");
+    vi.stubEnv("SMTP_HOST", "mail.fixture.invalid");
+    vi.stubEnv("SMTP_USER", "fixture");
+    vi.stubEnv("SMTP_PASS", "fixture");
+    const signup = {
+      companyName: "Private QA Corp",
+      name: "QA Owner",
+      email: "private.owner@example.com",
+      password: "Password1!",
+      confirmPassword: "Password1!",
+    };
+
+    const challenge = await requestSignupCode(makeJsonRequest(
+      "http://localhost:3000/api/auth/signup/verification", "POST", { email: signup.email },
+    ));
+    expect(challenge.status).toBe(200);
+    expect(sentEmails[0]?.to).toBe(signup.email);
+    const verificationCode = sentEmails[0]?.text.match(/Verification code:\s*(\d{6})/)?.[1];
+    expect(verificationCode).toBeDefined();
+    expect(await challenge.text()).not.toContain(verificationCode);
+    expect(await UserModel.exists({ email: signup.email })).toBeNull();
+    expect(await TenantModel.exists({ name: signup.companyName })).toBeNull();
+
+    const responses = await Promise.all(Array.from({ length: 2 }, () => signupHandler(makeJsonRequest(
+      "http://localhost:3000/api/auth/signup", "POST", { ...signup, verificationCode },
+    ))));
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 400]);
+    const owner = await UserModel.findOne({ email: signup.email }).lean();
+    expect(owner?.emailVerified).toBeInstanceOf(Date);
+    expect(await TenantModel.exists({ _id: owner?.tenantId })).toBeTruthy();
+  });
+
+  it("allows retry after a signup audit write fails", async () => {
+    const signup = {
+      companyName: "Retry QA Corp",
+      name: "QA Owner",
+      email: "retry.owner@example.com",
+      password: "Password1!",
+      confirmPassword: "Password1!",
+    };
+    vi.spyOn(AuditLogModel, "create").mockRejectedValueOnce(new Error("Temporary audit write failure"));
+    const submit = () => signupHandler(makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", signup));
+
+    expect((await submit()).status).toBe(500);
+    expect(await UserModel.exists({ email: signup.email })).toBeNull();
+    expect(await TenantModel.exists({ name: signup.companyName })).toBeNull();
+    expect((await submit()).status).toBe(201);
   });
 
   it("enforces forgot-password enumeration parity, lockouts, single-use tokens, sessionVersion invalidation, and rate limits", async () => {
