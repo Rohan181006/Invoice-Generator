@@ -191,7 +191,7 @@ function MaskedBankAccountInput({ index }: { index: number }) {
 }
 
 export function BankFields() {
-  const { control, register, formState } = useFormContext<CompanyProfileValues>();
+  const { control, register } = useFormContext<CompanyProfileValues>();
   const { fields, append, remove } = useFieldArray({ control, name: "bankAccounts" });
 
   return (
@@ -210,10 +210,6 @@ export function BankFields() {
             />
             Default account
           </label>
-          <FieldError
-            message={fieldError(formState.errors, `bankAccounts.${index}.ifsc`)}
-            className="text-sm"
-          />
           <div className="sm:col-span-2">
             <Button type="button" variant="outline" size="sm" onClick={() => remove(index)}>
               Remove account
