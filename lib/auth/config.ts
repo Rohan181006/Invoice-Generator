@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import { getConfiguredAuthSecret } from "@/lib/env";
 
 const PUBLIC_AUTH_ROUTES = new Set([
   "/sign-in",
@@ -28,7 +29,7 @@ function isPublicLegalPath(pathname: string): boolean {
 
 export const authConfig = {
   trustHost: true,
-  secret: process.env.AUTH_SECRET,
+  secret: getConfiguredAuthSecret(),
   session: {
     strategy: "jwt",
     maxAge: 60 * 60 * 24 * 7,

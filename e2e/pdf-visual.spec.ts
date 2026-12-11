@@ -80,7 +80,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     const inv1Res = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", refPayload);
     expect(inv1Res.status).toBe(201);
     const { invoice: inv1 } = inv1Res.json;
-    await apiPost(page, `/api/invoices/${inv1.id}/finalize`);
+    expect((await apiPost(page, `/api/invoices/${inv1.id}/finalize`)).status).toBe(200);
 
     const pdf1Res = await page.request.get(`/api/invoices/${inv1.id}/pdf`);
     expect(pdf1Res.status()).toBe(200);
@@ -169,7 +169,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     });
     expect(inv40Res.status).toBe(201);
     const { invoice: inv40 } = inv40Res.json;
-    await apiPost(page, `/api/invoices/${inv40.id}/finalize`);
+    expect((await apiPost(page, `/api/invoices/${inv40.id}/finalize`)).status).toBe(200);
 
     const pdf40Res = await page.request.get(`/api/invoices/${inv40.id}/pdf`);
     expect(pdf40Res.status()).toBe(200);
@@ -201,7 +201,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     });
     expect(inv15Res.status).toBe(201);
     const { invoice: inv15 } = inv15Res.json;
-    await apiPost(page, `/api/invoices/${inv15.id}/finalize`);
+    expect((await apiPost(page, `/api/invoices/${inv15.id}/finalize`)).status).toBe(200);
 
     const pdf15Res = await page.request.get(`/api/invoices/${inv15.id}/pdf`);
     expect(pdf15Res.status()).toBe(200);

@@ -14,7 +14,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     const ctx = await getTenantContext();
     requireRole(ctx, "ADMIN");
     const { id } = await params;
-    const parsed = invoiceFinalizationSchema.safeParse(request.body ? await readJsonBody(request) : {});
+    const parsed = invoiceFinalizationSchema.safeParse(await readJsonBody(request, 4096, {}));
     if (!parsed.success) {
       return NextResponse.json(validationIssues(parsed.error), { status: 400 });
     }

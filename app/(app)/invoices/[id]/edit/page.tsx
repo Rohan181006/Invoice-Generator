@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { NotFoundError } from "@/lib/errors";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
+import type { RecipientDetail } from "@/lib/recipients/serialize";
 import { getCompanyProfile } from "@/services/company.service";
 import { getInvoice } from "@/services/invoice.service";
 import { getRecipient, listRecipientOptions } from "@/services/recipient.service";
@@ -49,7 +50,7 @@ async function EditInvoiceContent({ id }: { id: string }) {
     : await getRecipient(ctx, invoice.values.recipientId).catch((error: unknown) => {
       if (!(error instanceof NotFoundError)) throw error;
     });
-  const recipients: RecipientOption[] = (selected ? [selected, ...recipientDetails] : recipientDetails).map((detail) => ({
+  const toOption = (detail: RecipientDetail): RecipientOption => ({
     id: detail.id,
     name: detail.name,
     gstin: detail.gstin,
@@ -59,13 +60,14 @@ async function EditInvoiceContent({ id }: { id: string }) {
     address: detail.address,
     city: detail.address.city,
     state: detail.address.state,
-  }));
+  });
 
   return (
     <div className="space-y-6">
       <InvoiceForm
         pageTitle={invoice.invoiceNumber || "Edit Invoice"}
-        recipients={recipients}
+        recipients={recipientDetails.map(toOption)}
+        initialRecipient={selected ? toOption(selected) : undefined}
         issuerStateCode={profile.address.stateCode}
         issuerProfile={profile}
         defaultTerms={profile.defaultTerms ?? ""}

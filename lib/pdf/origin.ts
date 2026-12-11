@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from "@/lib/errors";
+import { ServiceUnavailableError } from "../errors";
 
 function parseHttpUrl(value: string): URL | undefined {
   const url = URL.canParse(value) ? new URL(value) : undefined;

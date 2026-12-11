@@ -2,7 +2,7 @@ import { LEGAL_OPERATIONAL_DEFAULTS } from "@/legal.config";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { deleteCachedInvoicePdfs, deletePrivacyExportFile } from "@/lib/gridfs/files";
 import { AuditLogModel } from "@/models/audit-log.model";
-import { InvoiceModel } from "@/models/invoice.model";
+import { InvoiceModel, type IInvoice } from "@/models/invoice.model";
 import {
   PasswordResetRequestModel,
   PasswordResetTokenModel,
@@ -10,7 +10,7 @@ import {
 import { PrivacyJobModel } from "@/models/privacy-job.model";
 import { executePrivacyDeletionJob, runnablePrivacyDeletionFilter } from "./privacy.service";
 import { writeAuditLog } from "./audit.service";
-import { deliverPaymentAudit } from "./invoice-lifecycle.service";
+import { deliverFinalizationAudit, deliverPaymentAudit } from "./invoice-lifecycle.service";
 
 export type RetentionRunReport = {
   ranAt: string;
@@ -30,10 +30,15 @@ export async function runDataRetentionJob(options: {
   await connectToDatabase();
   const now = options.now ?? new Date();
 
-  const pendingPaymentAudits = InvoiceModel.collection.find({ "payments.auditPending": true }, {
-    projection: { _id: 1, tenantId: 1, payments: 1 },
+  const pendingInvoiceAudits = InvoiceModel.collection.find<Pick<IInvoice,
+    "_id" | "tenantId" | "invoiceNumber" | "finalizationAuditPending" | "finalizedBy" | "finalizedAt" | "payments"
+  >>({
+    $or: [{ finalizationAuditPending: true }, { "payments.auditPending": true }],
+  }, {
+    projection: { _id: 1, tenantId: 1, invoiceNumber: 1, finalizationAuditPending: 1, finalizedBy: 1, finalizedAt: 1, payments: 1 },
   });
-  for await (const invoice of pendingPaymentAudits) {
+  for await (const invoice of pendingInvoiceAudits) {
+    await deliverFinalizationAudit(invoice);
     for (const payment of invoice.payments ?? []) {
       await deliverPaymentAudit(invoice.tenantId.toString(), invoice._id.toString(), payment);
     }
@@ -72,14 +77,16 @@ export async function runDataRetentionJob(options: {
 
   let purgedExpiredExports = 0;
   for (const job of expiredExports) {
-    if (job.fileId) {
-      await deletePrivacyExportFile(job.fileId);
+    try {
+      if (job.fileId) await deletePrivacyExportFile(job.fileId);
+      await PrivacyJobModel.updateOne(
+        { _id: job._id },
+        { $set: { fileId: "", filename: "" } },
+      );
+      purgedExpiredExports += 1;
+    } catch {
+      console.error("Expired privacy export will be retried", { jobId: job._id.toString() });
     }
-    await PrivacyJobModel.updateOne(
-      { _id: job._id },
-      { $set: { fileId: "", filename: "" } },
-    );
-    purgedExpiredExports += 1;
   }
 
   // 3. Execute scheduled user/tenant deletions past grace window

@@ -37,6 +37,17 @@ export async function finalizeInvoice(
 ): Promise<ReturnType<typeof toInvoiceDetail>> {
   await connectToDatabase();
   const invoice = await getInvoiceDocument(ctx, id);
+  const revision = invoice.revision ?? 0;
+  const expectedReviewKey = options?.reviewKey;
+  const matchesReview = (current: IInvoice) => !expectedReviewKey || current.finalizationReviewKey === expectedReviewKey;
+  const conflict = new ConflictError("The invoice changed. Review it again before finalizing.");
+  if (options?.revision !== undefined && options.revision !== revision) throw conflict;
+  if (invoice.status === "FINAL") {
+    if (!matchesReview(invoice)) throw conflict;
+    if (invoice.finalizationAuditPending) invalidateInvoiceLifecycleCaches(ctx.tenantId);
+    await deliverFinalizationAudit(invoice);
+    return toInvoiceDetail(invoice);
+  }
   if (invoice.status !== "DRAFT") {
     throw new ValidationError("Only draft invoices can be finalized");
   }
@@ -44,11 +55,8 @@ export async function finalizeInvoice(
     throw new ValidationError("Add at least one particular with a positive total before finalizing");
   }
 
-  const revision = invoice.revision ?? 0;
-  const conflict = new ConflictError("The invoice changed. Review it again before finalizing.");
-  if (options?.revision !== undefined && options.revision !== revision) throw conflict;
   const { reviewKey, snapshots, profile, model } = await buildInvoiceReview(ctx, invoice);
-  if (options?.reviewKey && options.reviewKey !== reviewKey) throw conflict;
+  if (expectedReviewKey && expectedReviewKey !== reviewKey) throw conflict;
 
   const paid = invoice.totals.advancePaid + (invoice.payments ?? []).reduce((sum, payment) => sum + payment.amount, 0);
   const manualNumber = invoice.invoiceNumber?.trim();
@@ -68,6 +76,9 @@ export async function finalizeInvoice(
             status: "FINAL",
             invoiceNumber,
             finalizedAt: new Date(),
+            finalizedBy: toObjectId(ctx.userId, "userId"),
+            finalizationReviewKey: reviewKey,
+            finalizationAuditPending: true,
             paymentStatus: derivePaymentStatus(invoice.totals.grandTotal, paid),
             "totals.balanceDue": Math.max(0, invoice.totals.grandTotal - paid),
             snapshotVersion: 1,
@@ -86,20 +97,32 @@ export async function finalizeInvoice(
   }
 
   if (!updated) {
-    throw conflict;
+    const current = await getInvoiceDocument(ctx, id);
+    if (current.status !== "FINAL" || (current.revision ?? 0) !== revision || !matchesReview(current)) throw conflict;
+    updated = current;
   }
 
-  await writeAuditLog({
-    tenantId: ctx.tenantId,
-    userId: ctx.userId,
-    action: "FINALIZE_INVOICE",
-    entity: "Invoice",
-    entityId: id,
-    metadata: { invoiceNumber: updated.invoiceNumber },
-  });
-
   invalidateInvoiceLifecycleCaches(ctx.tenantId);
+  await deliverFinalizationAudit(updated);
   return toInvoiceDetail(updated);
+}
+
+export async function deliverFinalizationAudit(invoice: Pick<IInvoice, "_id" | "tenantId" | "finalizationAuditPending" | "finalizedBy" | "finalizedAt" | "invoiceNumber">): Promise<void> {
+  if (!invoice.finalizationAuditPending || !invoice.finalizedBy) return;
+  const id = invoice._id.toString();
+  try {
+    await writeAuditLog({
+      tenantId: invoice.tenantId.toString(), userId: invoice.finalizedBy.toString(),
+      action: "FINALIZE_INVOICE", entity: "Invoice", entityId: id, metadata: { invoiceNumber: invoice.invoiceNumber },
+    }, { id, timestamp: invoice.finalizedAt });
+    await InvoiceModel.updateOne(
+      { _id: invoice._id, tenantId: invoice.tenantId },
+      { $set: { finalizationAuditPending: false } },
+      { timestamps: false },
+    );
+  } catch {
+    console.error("Finalization audit delivery deferred", { invoiceId: id });
+  }
 }
 
 export async function deliverPaymentAudit(tenantId: string, invoiceId: string, payment: IInvoicePayment): Promise<void> {

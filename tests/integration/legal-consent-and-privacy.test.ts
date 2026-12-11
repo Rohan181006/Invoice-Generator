@@ -1,6 +1,7 @@
 import "./setup";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import mongoose from "mongoose";
 import { NextRequest } from "next/server";
 import { POST as signupHandler } from "@/app/api/auth/signup/route";
 import { PATCH as patchCompanyHandler } from "@/app/api/company/profile/route";
@@ -29,6 +30,7 @@ import { RecipientModel } from "@/models/recipient.model";
 import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import { runDataRetentionJob } from "@/services/retention.service";
+import { executePrivacyDeletionJob, getPrivacyDashboardState, requestAccountOrTenantDeletion } from "@/services/privacy.service";
 import { buildReferenceInvoiceForm, VALID_COMPANY_FIXTURE, VALID_RECIPIENT_FIXTURE } from "../fixtures/invoice-fixtures";
 import {
   makeJsonRequest,
@@ -224,11 +226,73 @@ describe("Tenant-scoped data export, grievance submission, deletion, and retenti
       tenantId: tenant._id, userId: user._id, type: "delete_tenant", status: "PROCESSING", scheduledFor,
     });
     await UserModel.deleteOne({ _id: user._id });
+    await AuditLogModel.create({
+      _id: job._id, tenantId: tenant._id, userId: user._id, action: "DATA_DELETION_COMPLETED",
+      entity: "Tenant", entityId: tenant._id.toString(),
+    });
     const reports = await Promise.all([runDataRetentionJob(), runDataRetentionJob()]);
     expect(reports.reduce((count, report) => count + report.executedScheduledDeletions, 0)).toBe(1);
     expect((await PrivacyJobModel.findById(job._id).lean())?.status).toBe("COMPLETED");
     expect(await TenantModel.exists({ _id: tenant._id })).toBeNull();
     expect(await AuditLogModel.countDocuments({ tenantId: tenant._id, action: "DATA_DELETION_COMPLETED" })).toBe(1);
+  });
+
+  it("retries interrupted file erasure and reuses the active deletion job", async () => {
+    const tenant = await TenantModel.create({ name: "File retention", companyProfile: { name: "File retention" } });
+    const user = await UserModel.create({ name: "Owner", email: "file-owner@example.test", tenantId: tenant._id });
+    const ctx = { tenantId: tenant._id.toString(), userId: user._id.toString(), role: "OWNER" as const };
+    const fileId = await uploadTenantFile(ctx, {
+      buffer: Buffer.from("image bytes"), contentType: "image/png", filename: "fixture.png", kind: "logo",
+    });
+    const request = () => requestAccountOrTenantDeletion(ctx, {
+      scope: "tenant", confirmationText: "DELETE WORKSPACE", confirmEmail: user.email, executeImmediately: false,
+    }, "local-fixture");
+    const jobs = await Promise.all([request(), request()]);
+    expect(new Set(jobs.map((job) => job.jobId)).size).toBe(1);
+    const job = jobs[0]!;
+    const now = new Date(Date.parse(job.scheduledFor) + 1000);
+    const db = await getDatabase();
+    const fileObjectId = new mongoose.Types.ObjectId(fileId);
+    const deleteMany = mongoose.mongo.Collection.prototype.deleteMany;
+    const failedChunks = vi.spyOn(mongoose.mongo.Collection.prototype, "deleteMany").mockImplementation(function (
+      this: InstanceType<typeof mongoose.mongo.Collection>, ...args: Parameters<typeof deleteMany>
+    ) {
+      if (this.collectionName === `${TENANT_FILES_BUCKET}.chunks`) return Promise.reject(new Error("Temporary storage failure"));
+      return deleteMany.apply(this, args);
+    });
+    try {
+      await expect(executePrivacyDeletionJob(job.jobId, { now })).rejects.toThrow("Temporary storage failure");
+      expect(await db.collection(`${TENANT_FILES_BUCKET}.files`).countDocuments({ _id: fileObjectId })).toBe(1);
+    } finally {
+      failedChunks.mockRestore();
+    }
+    expect((await runDataRetentionJob({ now })).executedScheduledDeletions).toBe(1);
+    expect(await db.collection(`${TENANT_FILES_BUCKET}.files`).countDocuments({ _id: fileObjectId })).toBe(0);
+    expect(await db.collection(`${TENANT_FILES_BUCKET}.chunks`).countDocuments({ files_id: fileObjectId })).toBe(0);
+  });
+
+  it("does not link to expired or missing privacy export files", async () => {
+    const tenantId = new mongoose.Types.ObjectId();
+    const user = await UserModel.create({ name: "Owner", email: "export-owner@example.test", tenantId });
+    await PrivacyJobModel.create([
+      { tenantId, userId: user._id, type: "export_user", status: "COMPLETED", fileId: "archived", expiresAt: new Date(Date.now() - 60_000) },
+      { tenantId, userId: user._id, type: "export_tenant", status: "COMPLETED", fileId: "", expiresAt: new Date(Date.now() + 60_000) },
+      { tenantId, userId: user._id, type: "export_tenant", status: "COMPLETED", fileId: new mongoose.Types.ObjectId().toString(), expiresAt: new Date(Date.now() + 60_000) },
+    ]);
+    const state = await getPrivacyDashboardState({ tenantId: tenantId.toString(), userId: user._id.toString(), role: "OWNER" });
+    expect(state.jobs.map((job) => job.downloadUrl)).toEqual([null, null, null]);
+  });
+
+  it("can execute an existing scheduled deletion immediately after a fresh confirmation", async () => {
+    const tenant = await TenantModel.create({ name: "Scheduled deletion", companyProfile: { name: "Scheduled deletion" } });
+    const user = await UserModel.create({ name: "Owner", email: "scheduled-owner@example.test", tenantId: tenant._id });
+    const ctx = { tenantId: tenant._id.toString(), userId: user._id.toString(), role: "OWNER" as const };
+    const confirmation = { scope: "tenant" as const, confirmationText: "DELETE WORKSPACE", confirmEmail: user.email };
+    const scheduled = await requestAccountOrTenantDeletion(ctx, { ...confirmation, executeImmediately: false }, "local-fixture");
+    expect(scheduled.status).toBe("PENDING");
+    const immediate = await requestAccountOrTenantDeletion(ctx, confirmation, "local-fixture");
+    expect(immediate).toMatchObject({ jobId: scheduled.jobId, status: "COMPLETED" });
+    expect(await TenantModel.exists({ _id: tenant._id })).toBeNull();
   });
 
   it("retention job purges expired reset tokens and expired privacy export GridFS files", async () => {

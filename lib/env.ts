@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isPdfRenderOrigin } from "@/lib/pdf/origin";
+import { isPdfRenderOrigin } from "./pdf/origin";
 
 export type DeploymentMode = "PUBLIC" | "PRIVATE";
 

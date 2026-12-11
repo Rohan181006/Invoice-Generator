@@ -93,6 +93,8 @@ docker run -d --name invoice-studio -p 3000:3000 --env-file .env.production invo
 - If `DEPLOYMENT_MODE=PRIVATE`, add the owner's email to `ALLOWED_EMAILS` first.
 - Open `/sign-up` (or sign in via Google OAuth), create the workspace owner account, and complete the Company Setup wizard (`/onboarding`). In `PRIVATE` mode with password signup, enter the code sent to the owner's email before account creation.
 
+For a standalone build outside Docker, copy `public/` and `.next/static/` into the standalone directory. Supply the runtime environment and run `node scripts/start-standalone.mjs .next/standalone` so configuration is checked before the server listens.
+
 ---
 
 ## 6. Database Migration, Backup, Restore & GST Retention

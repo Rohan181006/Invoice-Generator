@@ -16,6 +16,7 @@ export function Select({
   value,
   onValueChange,
   options,
+  selectedOption,
   placeholder = "Select an option",
   disabled = false,
   className,
@@ -26,6 +27,7 @@ export function Select({
   value: string;
   onValueChange: (value: string) => void;
   options: SelectOption[];
+  selectedOption?: SelectOption;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -34,7 +36,7 @@ export function Select({
 }) {
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const selected = options.find((opt) => opt.value === value);
+  const selected = selectedOption ?? options.find((opt) => opt.value === value);
 
   React.useEffect(() => {
     if (!open) {

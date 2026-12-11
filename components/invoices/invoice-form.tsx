@@ -81,6 +81,7 @@ export type RecipientOption = {
 type Props = {
   pageTitle?: string;
   recipients: RecipientOption[];
+  initialRecipient?: RecipientOption;
   issuerStateCode: string;
   issuerProfile?: CompanyProfileValues;
   defaultTerms: string;
@@ -443,7 +444,7 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   control,
   defaultValues,
   activeInvoiceId,
-  recipients,
+  selectedRecipient,
   issuerStateCode,
   issuerProfile,
   defaultTerms,
@@ -454,7 +455,7 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   control: Control<InvoiceFormValues>;
   defaultValues: InvoiceFormValues;
   activeInvoiceId?: string;
-  recipients: RecipientOption[];
+  selectedRecipient?: RecipientOption;
   issuerStateCode: string;
   issuerProfile: CompanyProfileValues;
   defaultTerms: string;
@@ -473,11 +474,6 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   }, [watched]);
 
   const deferredValues = useDeferredValue(debouncedValues);
-
-  const selectedRecipient = useMemo(
-    () => recipients.find((item) => item.id === deferredValues.recipientId),
-    [recipients, deferredValues.recipientId],
-  );
 
   const calculation = useMemo(() => calculateFromForm(deferredValues), [deferredValues]);
 
@@ -648,6 +644,7 @@ export function InvoiceForm(props: Props) {
   const [recipientSearch, setRecipientSearch] = useState("");
   const [selectedSearchRecipient, setSelectedSearchRecipient] = useState<RecipientOption>();
   const [review, setReview] = useState<InvoiceReview | null>(null);
+  const reviewedValues = useRef("");
   const [reviewing, setReviewing] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [reviewError, setReviewError] = useState("");
@@ -686,8 +683,10 @@ export function InvoiceForm(props: Props) {
   const signatureEnabled = useWatch({ control, name: "signatureEnabled" });
 
   const selectedRecipient = useMemo(
-    () => props.recipients.find((item) => item.id === recipientId) ?? selectedSearchRecipient,
-    [props.recipients, recipientId, selectedSearchRecipient],
+    () => props.recipients.find((item) => item.id === recipientId) ??
+      (selectedSearchRecipient?.id === recipientId ? selectedSearchRecipient : undefined) ??
+      (props.initialRecipient?.id === recipientId ? props.initialRecipient : undefined),
+    [props.recipients, props.initialRecipient, recipientId, selectedSearchRecipient],
   );
   const searchTerm = useDeferredValue(recipientSearch.trim());
   const recipientSearchQuery = useQuery({
@@ -1000,6 +999,7 @@ export function InvoiceForm(props: Props) {
     try {
       const invoice = await flushDraft("manual");
       if (!invoice) return;
+      reviewedValues.current = lastSavedRef.current;
       const response = await fetch(`/api/invoices/${invoice.id}?review=1`, { cache: "no-store" });
       const result = await response.json() as InvoiceReview & { error?: string };
       if (!response.ok) throw new Error(result.error ?? "Could not load the invoice for review");
@@ -1014,6 +1014,11 @@ export function InvoiceForm(props: Props) {
 
   async function confirmFinalization() {
     if (!review || finalizing) return;
+    const current = invoiceFormSchema.safeParse(getValues());
+    if (!current.success || JSON.stringify(current.data) !== reviewedValues.current) {
+      setReviewError("Draft edits changed after review. Return to editing and review the saved changes.");
+      return;
+    }
     setFinalizing(true);
     setReviewError("");
     try {
@@ -1048,10 +1053,7 @@ export function InvoiceForm(props: Props) {
   }, [flushDraft, router]);
 
   const displayedRecipients = searchTerm ? recipientSearchQuery.data ?? [] : props.recipients;
-  const choices = selectedRecipient && !displayedRecipients.some((item) => item.id === selectedRecipient.id)
-    ? [selectedRecipient, ...displayedRecipients]
-    : displayedRecipients;
-  const recipientSelectOptions: SelectOption[] = choices.map((recipient) => ({
+  const toSelectOption = (recipient: RecipientOption): SelectOption => ({
     value: recipient.id,
     label: recipient.name,
     description: recipient.email || recipient.gstin || `State code ${recipient.stateCode}`,
@@ -1060,7 +1062,7 @@ export function InvoiceForm(props: Props) {
         {recipientInitials(recipient.name)}
       </span>
     ),
-  }));
+  });
 
   return (
     <FormProvider {...form}>
@@ -1098,7 +1100,7 @@ export function InvoiceForm(props: Props) {
             <Button
               type="button"
               variant="outline"
-              disabled={props.canEdit === false || saveMutation.isPending}
+              disabled={props.canEdit === false || saveMutation.isPending || reviewing || !!review}
               onClick={() => void submitAsDraft()}
             >
               Save draft
@@ -1120,7 +1122,7 @@ export function InvoiceForm(props: Props) {
         >
           {/* Left card: Invoice details form */}
           <form onSubmit={submitAsDraft} className="flex flex-col">
-            <fieldset disabled={props.canEdit === false} className="flex-1">
+            <fieldset disabled={props.canEdit === false || reviewing || !!review} className="flex-1">
               <Card className="h-full space-y-6 p-6">
                 {/* Section 1: Invoice details */}
                 <section className="space-y-4">
@@ -1136,11 +1138,12 @@ export function InvoiceForm(props: Props) {
                       id="recipientSelect"
                       value={recipientId}
                       onValueChange={(nextId) => {
-                        setSelectedSearchRecipient(choices.find((item) => item.id === nextId));
+                        setSelectedSearchRecipient(displayedRecipients.find((item) => item.id === nextId));
                         setValue("recipientId", nextId, { shouldDirty: true, shouldValidate: true });
                         setRecipientSearch("");
                       }}
-                      options={recipientSelectOptions}
+                      options={displayedRecipients.map(toSelectOption)}
+                      selectedOption={selectedRecipient ? toSelectOption(selectedRecipient) : undefined}
                       search={{ value: recipientSearch, onChange: setRecipientSearch }}
                       placeholder="Select recipient"
                     />
@@ -1549,12 +1552,12 @@ export function InvoiceForm(props: Props) {
               control={control}
               defaultValues={defaults}
               activeInvoiceId={activeInvoiceId}
-              recipients={props.recipients}
+              selectedRecipient={selectedRecipient}
               issuerStateCode={props.issuerStateCode}
               issuerProfile={props.issuerProfile}
               defaultTerms={props.defaultTerms}
               initialInvoice={props.initialInvoice}
-              isSaving={saveMutation.isPending}
+              isSaving={saveMutation.isPending || reviewing || !!review}
               onPrintClick={() => void openPrintView()}
             />
           )}

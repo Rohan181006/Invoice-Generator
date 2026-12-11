@@ -10,6 +10,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import {
   deleteAllTenantGridFsFiles,
   deletePrivacyExportFile,
+  findPrivacyExportFileIds,
   readPrivacyExportFile,
   savePrivacyExportFile,
 } from "@/lib/gridfs/files";
@@ -263,7 +264,7 @@ export async function getExportDownloadForUser(ctx: TenantContext, jobId: string
   if (!job || job.status !== "COMPLETED" || !job.fileId) {
     throw new NotFoundError("Export file not found");
   }
-  if (job.expiresAt && job.expiresAt.getTime() < Date.now()) {
+  if (!job.expiresAt || job.expiresAt.getTime() <= Date.now()) {
     throw new ValidationError("This export download link has expired after 24 hours");
   }
 
@@ -443,14 +444,38 @@ export async function requestAccountOrTenantDeletion(
   const maxGraceMs = LEGAL_OPERATIONAL_DEFAULTS.accountDeletionGraceDays * 24 * 60 * 60 * 1000;
   const scheduledFor = executeNow ? new Date() : new Date(Date.now() + maxGraceMs);
 
-  const job = await PrivacyJobModel.create({
+  const type = input.scope === "tenant" ? "delete_tenant" : "delete_user";
+  const targetId = input.scope === "tenant" ? ctx.tenantId : ctx.userId;
+  const deletionTarget = `${type}:${targetId}`;
+  const jobOwner = {
     userId: toObjectId(ctx.userId, "userId"),
     tenantId: toObjectId(ctx.tenantId, "tenantId"),
-    type: input.scope === "tenant" ? "delete_tenant" : "delete_user",
-    status: "PENDING",
-    scheduledFor,
-    requestedByIp: ip || "unknown",
+  };
+  const legacyJob = await PrivacyJobModel.findOne({
+    type,
+    ...(input.scope === "tenant" ? { tenantId: jobOwner.tenantId } : { userId: jobOwner.userId }),
+    status: { $in: ["PENDING", "PROCESSING"] },
+  }).lean();
+  if (!legacyJob) await PrivacyJobModel.init();
+  let job = legacyJob ?? await PrivacyJobModel.findOneAndUpdate(
+    { deletionTarget },
+    { $setOnInsert: { ...jobOwner, type, status: "PENDING", scheduledFor, requestedByIp: ip || "unknown" } },
+    { upsert: true, new: true },
+  ).lean().catch(async (error: unknown) => {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
+      const concurrent = await PrivacyJobModel.findOne({ deletionTarget }).lean();
+      if (concurrent) return concurrent;
+    }
+    throw error;
   });
+  if (!job) throw new Error("Could not schedule deletion");
+  if (executeNow && job.status === "PENDING" && job.scheduledFor && job.scheduledFor > scheduledFor) {
+    job = await PrivacyJobModel.findOneAndUpdate(
+      { _id: job._id, status: "PENDING" },
+      { $min: { scheduledFor } },
+      { new: true },
+    ).lean() ?? job;
+  }
 
   await writeAuditLog({
     tenantId: ctx.tenantId,
@@ -458,15 +483,15 @@ export async function requestAccountOrTenantDeletion(
     action: "DATA_DELETION_REQUESTED",
     entity: input.scope === "tenant" ? "Tenant" : "User",
     entityId: input.scope === "tenant" ? ctx.tenantId : ctx.userId,
-    metadata: { scope: input.scope, scheduledFor: scheduledFor.toISOString() },
+    metadata: { scope: input.scope, scheduledFor: (job.scheduledFor ?? scheduledFor).toISOString() },
   });
 
-  const completed = executeNow && await executePrivacyDeletionJob(job._id.toString());
+  const completed = job.status === "COMPLETED" || (executeNow && await executePrivacyDeletionJob(job._id.toString()));
 
   return {
     jobId: job._id.toString(),
     status: completed ? "COMPLETED" : "PENDING",
-    scheduledFor: scheduledFor.toISOString(),
+    scheduledFor: (job.scheduledFor ?? scheduledFor).toISOString(),
   };
 }
 
@@ -530,6 +555,13 @@ export async function getPrivacyDashboardState(ctx: TenantContext) {
       .limit(15)
       .lean(),
   ]);
+  const now = Date.now();
+  const readyExports = jobs.filter((job) =>
+    (job.type === "export_user" || job.type === "export_tenant") &&
+    job.status === "COMPLETED" && job.fileId && job.expiresAt && job.expiresAt.getTime() > now,
+  );
+  const availableFiles = await findPrivacyExportFileIds(ctx, readyExports.map((job) => job.fileId ?? ""));
+  const downloadableJobs = new Set(readyExports.filter((job) => availableFiles.has(job.fileId ?? "")).map((job) => job._id.toString()));
 
   return {
     isOwner: ctx.role === "OWNER",
@@ -542,11 +574,7 @@ export async function getPrivacyDashboardState(ctx: TenantContext) {
       filename: job.filename ?? "",
       expiresAt: job.expiresAt?.toISOString() ?? null,
       createdAt: job.createdAt.toISOString(),
-      downloadUrl:
-        job.status === "COMPLETED" &&
-        (job.type === "export_user" || job.type === "export_tenant")
-          ? `/api/privacy/exports/${job._id.toString()}`
-          : null,
+      downloadUrl: downloadableJobs.has(job._id.toString()) ? `/api/privacy/exports/${job._id.toString()}` : null,
     })),
   };
 }

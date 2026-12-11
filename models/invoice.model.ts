@@ -127,6 +127,9 @@ export interface IInvoice {
   terms: string;
   notes: string;
   finalizedAt?: Date;
+  finalizedBy?: Types.ObjectId;
+  finalizationReviewKey?: string;
+  finalizationAuditPending?: boolean;
   cancelledAt?: Date;
   cancellationReason: string;
   createdBy: Types.ObjectId;
@@ -268,6 +271,9 @@ const invoiceSchema = new Schema<IInvoice>(
     terms: { type: String, default: "", trim: true },
     notes: { type: String, default: "", trim: true },
     finalizedAt: { type: Date },
+    finalizedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    finalizationReviewKey: { type: String },
+    finalizationAuditPending: { type: Boolean },
     cancelledAt: { type: Date },
     cancellationReason: { type: String, default: "", trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
@@ -291,6 +297,8 @@ invoiceSchema.index({ tenantId: 1, isDeleted: 1, createdAt: -1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, updatedAt: -1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, invoiceNumber: 1 });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, paymentStatus: 1, updatedAt: -1 });
+invoiceSchema.index({ finalizationAuditPending: 1 }, { partialFilterExpression: { finalizationAuditPending: true } });
+invoiceSchema.index({ "payments.auditPending": 1 }, { partialFilterExpression: { "payments.auditPending": true } });
 invoiceSchema.index({ tenantId: 1, isDeleted: 1, recipientName: 1 });
 invoiceSchema.index({ invoiceNumber: "text", recipientName: "text" });
 
@@ -303,7 +311,7 @@ if (
   existingInvoiceModel &&
   (!existingShipmentPath?.schema?.path("beSbDate") ||
     !existingInvoiceModel.schema.path("gmrWarehouseCharges") ||
-    !existingInvoiceModel.schema.path("snapshotVersion"))
+    !existingInvoiceModel.schema.path("finalizationReviewKey"))
 ) {
   delete models.Invoice;
 }

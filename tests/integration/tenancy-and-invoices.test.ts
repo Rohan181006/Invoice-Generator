@@ -28,6 +28,7 @@ import {
 } from "@/app/api/invoices/[id]/route";
 import { POST as cancelInvoiceHandler } from "@/app/api/invoices/[id]/cancel/route";
 import { POST as finalizeInvoiceHandler } from "@/app/api/invoices/[id]/finalize/route";
+import { GET as getInvoicePdfHandler } from "@/app/api/invoices/[id]/pdf/route";
 import {
   GET as getPaymentsHandler,
   POST as postPaymentHandler,
@@ -55,6 +56,7 @@ import { getDashboardSummary } from "@/services/dashboard.service";
 import { clearCompanyFile, setCompanyFile } from "@/services/company.service";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
 import { uploadTenantFile } from "@/lib/gridfs/files";
+import * as pdfBrowser from "@/lib/pdf/browser";
 import {
   buildReferenceInvoiceForm,
   VALID_COMPANY_FIXTURE,
@@ -393,6 +395,64 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
     });
   });
 
+  it("finalizes a draft when the HTTP caller sends an empty body", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const finalize = (body: string) => finalizeInvoiceHandler(new NextRequest(
+      `http://localhost:3000/api/invoices/${invoice.id}/finalize`, { method: "POST", body },
+    ), { params });
+    expect((await finalize(" ")).status).toBe(400);
+    const response = await finalize("");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ invoice: { status: "FINAL" } });
+  });
+
+  it("replays an issued invoice and repairs its audit entry after a write failure", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const url = `http://localhost:3000/api/invoices/${invoice.id}/finalize`;
+    const finalize = () => finalizeInvoiceHandler(makeJsonRequest(url, "POST", { revision: 0 }), { params });
+    const originalAudit = vi.spyOn(AuditLogModel, "create").mockRejectedValueOnce(new Error("Temporary finalization audit failure"));
+    const pendingAudit = vi.spyOn(AuditLogModel, "findOneAndUpdate").mockRejectedValueOnce(new Error("Temporary finalization audit failure"));
+    try {
+      const first = await finalize();
+      expect(first.status).toBe(200);
+      const replay = await finalize();
+      expect(replay.status).toBe(200);
+      expect((await replay.json()).invoice.invoiceNumber).toBe((await first.json()).invoice.invoiceNumber);
+      expect(await AuditLogModel.countDocuments({ tenantId: ctxA.tenantId, action: "FINALIZE_INVOICE" })).toBe(1);
+    } finally {
+      originalAudit.mockRestore();
+      pendingAudit.mockRestore();
+    }
+  });
+
+  it("rejects a retry when a different review was finalized at the same revision", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const url = `http://localhost:3000/api/invoices/${invoice.id}`;
+    const review = async () => {
+      const response = await getInvoiceHandler(new NextRequest(`${url}?review=1`), { params });
+      expect(response.status).toBe(200);
+      const { revision, reviewKey } = await response.json();
+      return { revision, reviewKey };
+    };
+    const stale = await review();
+    expect((await patchCompanyProfileHandler(makeJsonRequest("http://localhost:3000/api/company/profile", "PATCH", {
+      ...VALID_COMPANY_FIXTURE, invoicePrefix: "QA",
+    }))).status).toBe(200);
+    const current = await review();
+    expect(current.revision).toBe(stale.revision);
+    expect(current.reviewKey).not.toBe(stale.reviewKey);
+    const finalize = (body: typeof current) => finalizeInvoiceHandler(makeJsonRequest(`${url}/finalize`, "POST", body), { params });
+    expect((await finalize(current)).status).toBe(200);
+    expect((await finalize(current)).status).toBe(200);
+    expect((await finalize(stale)).status).toBe(409);
+  });
+
   it("allocates automatic numbers from the issued date and retains issued records", async () => {
     const { ctxA, recA } = await seedTwoTenants();
     setSessionIdentity(ctxA);
@@ -423,11 +483,13 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
       amountRupees: 1000, paidAt: "2026-12-01T08:00:00.000Z", mode: "NEFT",
     }), { params });
     try {
-      await pay();
-      const result = await pay();
+      const [first, result] = await Promise.all([pay(), pay()]);
+      expect(first.status).toBe(201);
       expect(result.status).toBe(201);
       const body = await result.json() as { invoice: InvoiceDetail };
       expect(body.invoice.payments.map((payment) => payment.amount)).toEqual([100000]);
+      const stored = await getInvoiceHandler(new NextRequest(url), { params });
+      expect((await stored.json()).invoice.payments).toHaveLength(1);
       expect(await AuditLogModel.countDocuments({ tenantId: ctxA.tenantId, action: "RECORD_PAYMENT" })).toBe(1);
     } finally {
       auditWrite.mockRestore();
@@ -527,6 +589,26 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
     });
     expect(download.status).toBe(200);
     await download.arrayBuffer();
+  });
+
+  it("regenerates PDFs for issued invoices without complete print snapshots", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const url = `http://localhost:3000/api/invoices/${invoice.id}`;
+    expect((await finalizeInvoiceHandler(makeJsonRequest(`${url}/finalize`, "POST"), { params })).status).toBe(200);
+    await InvoiceModel.collection.updateOne({ _id: new InvoiceModel.base.Types.ObjectId(invoice.id) }, { $unset: { snapshotVersion: 1 } });
+    const render = vi.spyOn(pdfBrowser, "renderInvoicePdfFromUrl").mockResolvedValue(Buffer.from("%PDF-1.7"));
+    try {
+      const first = await getInvoicePdfHandler(new NextRequest(`${url}/pdf`), { params });
+      expect(first.status).toBe(200);
+      expect(first.headers.get("Cache-Control")).toBe("private, no-store");
+      const second = await getInvoicePdfHandler(new NextRequest(`${url}/pdf`), { params });
+      expect(second.status).toBe(200);
+      expect(second.headers.get("X-PDF-Cache")).toBe("MISS");
+    } finally {
+      render.mockRestore();
+    }
   });
 
   it("creates 50 parallel drafts without reserving issued numbers", async () => {
@@ -819,7 +901,7 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
       invoice: { id: string; values: { recipientName: string } };
     };
     // Regular invoice view keeps full legal recipient name
-  expect(invoice.values.recipientName).toBe("Alpha Global Logistics Pvt Ltd");
+    expect(invoice.values.recipientName).toBe("Alpha Global Logistics Pvt Ltd");
 
     const draftReport = await getTaxBillHandler(new NextRequest("http://localhost:3000/api/tax-bill?month=11&year=2026"));
     expect(await draftReport.json()).toMatchObject({ report: { rows: [] } });
@@ -828,6 +910,7 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
       { params: Promise.resolve({ id: invoice.id }) },
     );
     expect(finalized.status).toBe(200);
+    expect((await finalized.json()).invoice.invoiceNumber).toBe("INV/2026-27/0077");
 
     const taxBillRes = await getTaxBillHandler(
       new NextRequest("http://localhost:3000/api/tax-bill?month=11&year=2026"),

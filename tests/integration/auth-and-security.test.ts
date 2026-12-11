@@ -160,6 +160,47 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
     expect((await UserModel.findById(owner._id).lean())?.sessionVersion).toBe(1);
   });
 
+  it("cannot commit a reset after a newer verification becomes active", async () => {
+    const { owner } = await createTenantWithOwner({
+      companyName: "Reset Generation", name: "QA Owner", email: "generation@example.test", password: "Password1!",
+    });
+    const newToken = () => {
+      const raw = generateRawResetToken();
+      return { raw, userId: owner._id, email: owner.email, tokenHash: hashResetToken(raw), expiresAt: new Date(Date.now() + 60_000) };
+    };
+    const first = newToken();
+    await PasswordResetTokenModel.create(first);
+    const write = UserModel.updateOne.bind(UserModel);
+    let release!: () => void;
+    let started!: () => void;
+    const interrupted = new Promise<void>((resolve) => { started = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const blockedWrite = vi.spyOn(UserModel, "updateOne").mockImplementationOnce((...args) => {
+      const query = write(...args);
+      const execute = query.exec.bind(query);
+      query.exec = async () => {
+        started();
+        await hold;
+        return execute();
+      };
+      return query;
+    });
+    const olderReset = completePasswordReset({ rawToken: first.raw, password: "PriorPassword1!" });
+    // Capture the outcome before releasing the blocked request.
+    const olderOutcome = olderReset.then(() => "committed", () => "superseded");
+    const second = newToken();
+    try {
+      await Promise.race([interrupted, olderReset]);
+      const current = await PasswordResetTokenModel.create(second);
+      await UserModel.collection.updateOne({ _id: owner._id }, { $set: { passwordResetTokenId: current._id } });
+    } finally {
+      release();
+      blockedWrite.mockRestore();
+    }
+    expect(await olderOutcome).toBe("superseded");
+    await expect(completePasswordReset({ rawToken: second.raw, password: "CurrentPassword1!" })).resolves.toEqual({ userId: owner._id.toString() });
+  });
+
   it("enforces forgot-password enumeration parity, lockouts, single-use tokens, sessionVersion invalidation, and rate limits", async () => {
     await createTenantWithOwner({
       companyName: "Reset Corp",

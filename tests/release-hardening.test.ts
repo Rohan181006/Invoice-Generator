@@ -44,6 +44,14 @@ describe("Deployment mode, allowlist, env Zod validation, and maintenance switch
     }, "100000000000000000000003")).toThrow(/signing.*configured/i);
   });
 
+  it("uses the validated legacy auth key when the primary value is blank", async () => {
+    vi.stubEnv("AUTH_SECRET", "  ");
+    vi.stubEnv("NEXTAUTH_SECRET", "legacy-runtime-key-for-fixture");
+    vi.resetModules();
+    const { authConfig } = await import("@/lib/auth/config");
+    expect(authConfig.secret).toBe("legacy-runtime-key-for-fixture");
+  });
+
   it("aborts production startup on missing runtime configuration", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_RUNTIME", "nodejs");

@@ -41,7 +41,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
     await connectToDatabase();
     const meta = await timing.measure("db_meta", () =>
       scopedFindById(InvoiceModel, ctx, toObjectId(id, "invoiceId"))
-        .select("status updatedAt invoiceNumber isDeleted")
+        .select("status updatedAt invoiceNumber isDeleted snapshotVersion")
         .lean(),
     );
 
@@ -50,7 +50,9 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
     }
 
     const versionKey = `${RENDER_VERSION}-${meta.status}-${new Date(meta.updatedAt).getTime()}`;
-    if (meta.status === "FINAL") {
+    // Legacy documents may still resolve missing snapshot fields from the live profile.
+    const cacheable = meta.status === "FINAL" && Boolean(meta.snapshotVersion);
+    if (cacheable) {
       const cached = await timing.measure("cache_lookup", () =>
         getCachedInvoicePdf(ctx, id, versionKey),
       );
@@ -92,7 +94,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       renderInvoicePdfFromUrl(renderUrl.toString()),
     );
 
-    if (model.status === "FINAL") {
+    if (cacheable && model.status === "FINAL") {
       await timing.measure("cache_save", () =>
         saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
       );
@@ -103,7 +105,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `inline; filename="${safeFilename(model.invoiceNumber)}.pdf"`,
-        "Cache-Control": model.status === "FINAL" ? "private, max-age=300" : "private, no-store",
+        "Cache-Control": cacheable ? "private, max-age=300" : "private, no-store",
         "X-PDF-Cache": "MISS",
         "Server-Timing": timing.toHeaderValue(),
       },
