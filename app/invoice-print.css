@@ -1,0 +1,562 @@
+/* ============================================================================
+ * Invoice sheet styles
+ *
+ * Everything in this file is scoped to .invoice-theme-lock / .invoice-document
+ * so the app shell theme (Candle / Coral / Leaf / Juniper, light or dark) can
+ * never leak into the invoice. Route-level print reset (pure white page, page
+ * margins, hiding the app shell) lives in app/print-route.css.
+ * ========================================================================== */
+
+.invoice-theme-lock,
+.dark .invoice-theme-lock {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #0b1220;
+  --card: #ffffff;
+  --card-foreground: #0b1220;
+  --muted: #f8fafc;
+  --muted-foreground: #334155;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --primary: #1d4ed8;
+  --primary-foreground: #ffffff;
+  --print-surface: #ffffff;
+
+  --invoice-accent: #1d4ed8;
+  --invoice-title-bg: hsl(213.8 100% 96.9%);
+  --invoice-text: #0b1220;
+  --invoice-surface: #ffffff;
+  --invoice-border: #e2e8f0;
+  --invoice-border-strong: #94a3b8;
+  --invoice-table-header: #f1f5f9;
+  --invoice-ink-strong: #0b1220;
+  --invoice-ink-muted: #334155;
+  --invoice-ink-subtle: #475569;
+  --invoice-status-danger: #dc2626;
+  --invoice-note: #475569;
+
+  /* Heavier Inter scale. Every invoice element resolves to one of these
+   * weights so the hierarchy survives while all text stays genuinely bold. */
+  --invoice-weight-normal: 600;
+  --invoice-weight-label: 700;
+  --invoice-weight-heading: 800;
+  --invoice-weight-strong: 800;
+  --invoice-weight-title: 900;
+}
+
+.invoice-document {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: 12mm 13mm;
+  box-sizing: border-box;
+  background: var(--invoice-surface);
+  color: var(--invoice-text);
+  font-family: var(--font-inter), "Inter", "Helvetica Neue", Arial, sans-serif;
+  font-size: 9.5pt;
+  font-weight: var(--invoice-weight-normal);
+  font-synthesis: none;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.38;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: break-word;
+}
+
+.invoice-document[style] {
+  --invoice-title-bg: color-mix(in srgb, var(--invoice-accent) 8%, white);
+}
+
+.invoice-document .doc-ink-strong {
+  color: var(--invoice-ink-strong);
+  font-weight: var(--invoice-weight-strong);
+}
+
+.invoice-document .doc-ink-muted {
+  color: var(--invoice-ink-muted);
+  font-weight: var(--invoice-weight-normal);
+}
+
+.invoice-document .doc-ink-subtle {
+  color: var(--invoice-ink-subtle);
+  font-weight: var(--invoice-weight-label);
+}
+
+.invoice-document .doc-status-cancelled {
+  color: var(--invoice-status-danger);
+  font-weight: var(--invoice-weight-heading);
+}
+
+.invoice-document .doc-sig-line {
+  border-top: 1px solid var(--invoice-border-strong);
+}
+
+.invoice-document .doc-label,
+.invoice-document .doc-card-label {
+  font-weight: var(--invoice-weight-heading);
+  font-size: 7.5pt;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--invoice-ink-subtle);
+}
+
+.invoice-document .doc-monogram {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 11mm;
+  height: 11mm;
+  border-radius: 2.2mm;
+  background: var(--invoice-accent);
+  color: #ffffff;
+  font-weight: var(--invoice-weight-title);
+  font-size: 12pt;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.invoice-document .doc-topline {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10mm;
+  border-bottom: 1.5pt solid var(--invoice-accent);
+  padding-bottom: 4.5mm;
+}
+
+.invoice-document .doc-company-name {
+  color: var(--invoice-ink-strong);
+  font-weight: var(--invoice-weight-title);
+}
+
+.invoice-document .doc-title-bar {
+  margin-bottom: 1mm;
+  color: var(--invoice-accent);
+  font-size: 16pt;
+  font-weight: var(--invoice-weight-title);
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+
+.invoice-document .doc-parties {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 5mm;
+  margin-top: 5mm;
+}
+
+.invoice-document .doc-card {
+  border: 0.6pt solid var(--invoice-border);
+  border-radius: 2mm;
+  padding: 3mm 3.5mm;
+}
+
+/* Table headings are deliberately near-black on a very light neutral tint.
+ * #0B1220 on #F1F5F9 is > 17:1, well above the required 12:1. */
+.invoice-document .doc-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-top: 5mm;
+  font-size: 8.5pt;
+}
+
+.invoice-document .doc-table th,
+.invoice-document .doc-table td {
+  border-bottom: 0.5pt solid var(--invoice-border);
+  padding: 2mm;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.invoice-document .doc-table th {
+  border-top: 1px solid #94a3b8;
+  border-bottom: 1px solid #94a3b8;
+  background: var(--invoice-table-header);
+  color: #0b1220;
+  font-size: 8pt;
+  font-weight: var(--invoice-weight-heading);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  padding: 1.8mm 2mm;
+  hyphens: none;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  white-space: normal;
+}
+
+.invoice-document .doc-table th.text-right,
+.invoice-document .doc-table td.text-right {
+  text-align: right;
+}
+
+.invoice-document .doc-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-document .doc-table td.text-right {
+  white-space: nowrap;
+}
+
+.invoice-document .doc-shipment {
+  font-size: 8.25pt;
+}
+
+.invoice-document .doc-shipment th:nth-child(1) {
+  width: 13%;
+}
+
+.invoice-document .doc-shipment th:nth-child(2) {
+  width: 20%;
+}
+
+.invoice-document .doc-shipment th:nth-child(3) {
+  width: 11%;
+}
+
+.invoice-document .doc-shipment th:nth-child(4) {
+  width: 14%;
+}
+
+.invoice-document .doc-shipment th:nth-child(5) {
+  width: 5%;
+}
+
+.invoice-document .doc-shipment th:nth-child(6) {
+  width: 5%;
+}
+
+.invoice-document .doc-shipment th:nth-child(7) {
+  width: 16%;
+}
+
+.invoice-document .doc-shipment th:nth-child(8) {
+  width: 16%;
+}
+
+/* BE/SB, HAWB and MAWB identifiers must never break mid-value. */
+.invoice-document .doc-shipment td:nth-child(1),
+.invoice-document .doc-shipment td:nth-child(5),
+.invoice-document .doc-shipment td:nth-child(6),
+.invoice-document .doc-shipment td:nth-child(7),
+.invoice-document .doc-shipment td:nth-child(8) {
+  white-space: nowrap;
+}
+
+.invoice-document .doc-particulars th:nth-child(1) {
+  width: 5%;
+}
+
+.invoice-document .doc-particulars th:nth-child(2) {
+  width: 27%;
+}
+
+.invoice-document .doc-particulars th:nth-child(3) {
+  width: 9%;
+}
+
+.invoice-document .doc-particulars th:nth-child(4) {
+  width: 14%;
+}
+
+.invoice-document .doc-particulars th:nth-child(5) {
+  width: 14%;
+}
+
+.invoice-document .doc-particulars th:nth-child(6) {
+  width: 9%;
+}
+
+.invoice-document .doc-particulars th:nth-child(7) {
+  width: 10%;
+}
+
+.invoice-document .doc-particulars th:nth-child(8) {
+  width: 12%;
+}
+
+/* Money values were already visually strong; keep them heavier than labels. */
+.invoice-document .doc-shipment td:nth-child(3),
+.invoice-document .doc-shipment td:nth-child(4),
+.invoice-document .doc-particulars td:nth-child(3),
+.invoice-document .doc-particulars td:nth-child(4),
+.invoice-document .doc-particulars td:nth-child(5),
+.invoice-document .doc-particulars td:nth-child(6),
+.invoice-document .doc-particulars td:nth-child(7),
+.invoice-document .doc-particulars td:nth-child(8) {
+  color: var(--invoice-ink-strong);
+  font-weight: var(--invoice-weight-strong);
+  white-space: nowrap;
+}
+
+.invoice-document .doc-meta {
+  font-size: 7.5pt;
+  font-weight: var(--invoice-weight-label);
+}
+
+.invoice-document .doc-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 68mm;
+  gap: 10mm;
+  margin-top: 6mm;
+  align-items: start;
+}
+
+.invoice-document .doc-totals-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4mm;
+  font-size: 8.5pt;
+  color: var(--invoice-ink-muted);
+  font-weight: var(--invoice-weight-normal);
+}
+
+.invoice-document .doc-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4mm;
+}
+
+.invoice-document .doc-total-row > :last-child {
+  color: var(--invoice-ink-strong);
+  font-weight: var(--invoice-weight-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.invoice-document .doc-total-row.doc-ink-strong {
+  font-weight: var(--invoice-weight-strong);
+}
+
+.invoice-document .doc-total-divider {
+  border-top: 0.5pt solid var(--invoice-border);
+  margin: 0.5mm 0;
+}
+
+.invoice-document .doc-balance-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1.5mm;
+  padding: 2mm 3mm;
+  border: 0.8pt solid var(--invoice-accent);
+  border-radius: 1.8mm;
+  background: var(--invoice-title-bg);
+  color: var(--invoice-accent);
+  font-weight: var(--invoice-weight-title);
+  font-size: 9.5pt;
+}
+
+.invoice-document .doc-balance-box > :last-child {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.invoice-document .doc-grand-total,
+.invoice-document .doc-balance-due {
+  color: var(--invoice-accent);
+  font-weight: var(--invoice-weight-strong);
+}
+
+.invoice-document .doc-bottom {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 44mm;
+  gap: 8mm;
+  margin-top: auto;
+  padding-top: 6mm;
+  border-top: 0.5pt solid var(--invoice-border);
+  align-items: end;
+}
+
+.invoice-document .doc-generated-note {
+  margin-top: 5mm;
+  text-align: center;
+  font-size: 7.5pt;
+  font-weight: var(--invoice-weight-label);
+  color: var(--invoice-note);
+}
+
+/* Keep the explicit Tailwind weight utilities inside the invoice scope on the
+ * same Inter scale so no 500/600 utility can sneak in below the bold floor. */
+.invoice-document .font-medium {
+  font-weight: var(--invoice-weight-strong);
+}
+
+.invoice-document .font-semibold,
+.invoice-document .font-bold {
+  font-weight: var(--invoice-weight-strong);
+}
+
+.invoice-document .doc-company-name.font-bold,
+.invoice-document .doc-title-bar.font-bold {
+  font-weight: var(--invoice-weight-title);
+}
+
+.invoice-document.invoice-preview {
+  width: 100%;
+  min-width: 155mm;
+  min-height: 0;
+  margin: 0;
+  padding: 6mm;
+  box-shadow: none;
+  font-size: 8.5pt;
+}
+
+.invoice-document.invoice-preview .doc-table {
+  font-size: 8pt;
+}
+
+.invoice-document.invoice-preview .doc-table th {
+  font-size: 10.5px;
+}
+
+.invoice-document.invoice-preview .doc-table th,
+.invoice-document.invoice-preview .doc-table td {
+  padding: 1.1mm 1.3mm;
+}
+
+.invoice-document.invoice-preview .doc-summary-grid {
+  grid-template-columns: 1fr 56mm;
+  gap: 6mm;
+}
+
+.invoice-document.invoice-preview .doc-bottom {
+  grid-template-columns: 1fr 1fr 34mm;
+  gap: 4mm;
+}
+
+.invoice-document.invoice-compact {
+  padding: 6mm 8mm;
+  font-size: 8.5pt;
+  line-height: 1.28;
+}
+
+.invoice-document.invoice-compact .doc-topline {
+  padding-bottom: 2.5mm;
+}
+
+.invoice-document.invoice-compact .doc-parties {
+  margin-top: 3mm;
+  gap: 3.5mm;
+}
+
+.invoice-document.invoice-compact .doc-card {
+  padding: 2mm 2.8mm;
+}
+
+.invoice-document.invoice-compact .doc-table {
+  margin-top: 3mm;
+  font-size: 8pt;
+}
+
+.invoice-document.invoice-compact .doc-table th {
+  padding: 1.2mm 1.5mm;
+  font-size: 8pt;
+}
+
+.invoice-document.invoice-compact .doc-table td {
+  padding: 1.05mm 1.5mm;
+}
+
+.invoice-document.invoice-compact .doc-summary-grid {
+  margin-top: 3mm;
+  gap: 6mm;
+}
+
+.invoice-document.invoice-compact .doc-totals-stack {
+  gap: 0.7mm;
+  font-size: 8pt;
+}
+
+.invoice-document.invoice-compact .doc-balance-box {
+  margin-top: 1mm;
+  padding: 1.4mm 2.5mm;
+  font-size: 9pt;
+}
+
+.invoice-document.invoice-compact .doc-bottom {
+  padding-top: 3mm;
+  gap: 6mm;
+}
+
+.invoice-document.invoice-compact .doc-generated-note {
+  margin-top: 2.5mm;
+}
+
+@media print {
+  .invoice-document,
+  .invoice-document.invoice-compact {
+    width: 210mm;
+    max-width: 210mm;
+    min-height: 296mm;
+    margin: 0;
+    padding: 10mm 12mm;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: #ffffff !important;
+    color: #0b1220 !important;
+    font-size: 8.5pt;
+  }
+
+  .invoice-document.invoice-preview {
+    width: 210mm;
+    min-width: 0;
+    padding: 10mm 12mm;
+  }
+
+  .invoice-document .doc-card-label,
+  .invoice-document .doc-label,
+  .invoice-document .doc-generated-note,
+  .invoice-document .doc-meta {
+    font-size: 8pt;
+  }
+
+  .invoice-document .doc-table {
+    font-size: 8pt;
+  }
+
+  .invoice-document .doc-table th {
+    font-size: 8pt;
+  }
+
+  .invoice-document .doc-table thead {
+    display: table-header-group;
+  }
+
+  .invoice-document .doc-table tfoot {
+    display: table-footer-group;
+  }
+
+  .invoice-document tr,
+  .invoice-document .doc-parties,
+  .invoice-document .doc-summary-grid,
+  .invoice-document .doc-total-row,
+  .invoice-document .doc-total-divider,
+  .invoice-document .doc-balance-box,
+  .invoice-document .doc-bottom,
+  .invoice-document .doc-sig-line,
+  .invoice-document .doc-generated-note {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .invoice-document > :last-child {
+    margin-bottom: 0;
+  }
+
+  .batch-print-item {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .batch-print-item:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

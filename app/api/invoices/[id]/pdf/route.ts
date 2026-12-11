@@ -4,7 +4,6 @@ import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { NotFoundError, ServiceUnavailableError } from "@/lib/errors";
 import { getCachedInvoicePdf, saveCachedInvoicePdf } from "@/lib/gridfs/files";
-import { buildPdfFooterTemplate, buildPdfHeaderTemplate } from "@/lib/invoices/pdf-templates";
 import { renderInvoicePdfFromUrl } from "@/lib/pdf/browser";
 import { signPdfRenderToken } from "@/lib/pdf/token";
 import { ServerTimingCollector } from "@/lib/perf/timing";
@@ -88,13 +87,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     renderUrl.searchParams.set("token", token);
 
     const pdf = await timing.measure("pdf_render", () =>
-      renderInvoicePdfFromUrl(renderUrl.toString(), {
-        headerTemplate: buildPdfHeaderTemplate({
-          companyName: model.issuer.name,
-          invoiceNumber: model.invoiceNumber,
-        }),
-        footerTemplate: buildPdfFooterTemplate({ gstin: model.issuer.gstin }),
-      }),
+      renderInvoicePdfFromUrl(renderUrl.toString()),
     );
 
     if (model.status === "FINAL") {

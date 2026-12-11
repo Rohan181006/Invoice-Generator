@@ -143,7 +143,7 @@ export const InvoiceDocument = memo(function InvoiceDocument({
             </div>
           )}
           <div>
-            <h1 className="doc-ink-strong text-[16pt] font-bold leading-tight">
+            <h1 className="doc-company-name doc-ink-strong text-[16pt] font-bold leading-tight">
               {model.issuer.name}
             </h1>
             <div className="doc-ink-subtle mt-0.5 text-[8.5pt] leading-snug">
@@ -262,7 +262,7 @@ export const InvoiceDocument = memo(function InvoiceDocument({
             <th>Particulars</th>
             <th>SAC</th>
             <th className="text-right">Taxable</th>
-            <th className="text-right">Non-taxable</th>
+            <th className="text-right">Non‑taxable</th>
             <th>GST</th>
             <th className="text-right">Tax</th>
             <th className="text-right">Amount</th>

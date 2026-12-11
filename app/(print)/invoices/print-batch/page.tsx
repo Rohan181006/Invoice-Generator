@@ -48,7 +48,7 @@ export default async function BatchPrintInvoicesPage({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 p-4 print:p-0">
       <BatchPrintActions totalPages={pages.length} autoPrint={autoPrint} />
       {pages.length === 0 ? (
         <div className="rounded-md border p-8 text-center">

@@ -35,11 +35,17 @@ export function PrintActions({ invoiceId }: { invoiceId: string }) {
   }
 
   return (
-    <div className="no-print flex flex-wrap gap-2">
-      <Button onClick={() => window.print()}>Print</Button>
-      <Button variant="outline" onClick={() => void handleDownloadPdf()} disabled={preparing}>
-        {preparing ? "Preparing PDF…" : "Download PDF"}
-      </Button>
+    <div className="no-print flex flex-col items-end gap-1.5">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => window.print()}>Print</Button>
+        <Button variant="outline" onClick={() => void handleDownloadPdf()} disabled={preparing}>
+          {preparing ? "Preparing PDF…" : "Download PDF"}
+        </Button>
+      </div>
+      <p className="max-w-xs text-right text-xs text-muted-foreground print:hidden">
+        In the print dialog, set Margins to None and untick Headers and footers if they still
+        appear.
+      </p>
     </div>
   );
 }

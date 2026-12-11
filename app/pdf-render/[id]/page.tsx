@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { InvoiceDocument } from "@/components/invoices/invoice-document";
 import { verifyPdfRenderToken } from "@/lib/pdf/token";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
+import "../../print-route.css";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +26,8 @@ export default async function PdfRenderPage({
 
   const model = await getInvoicePrintModel(ctx, id);
   return (
-    <main className="bg-white p-0 text-black">
+    <div className="invoice-print-root">
       <InvoiceDocument model={model} fileToken={token} />
-    </main>
+    </div>
   );
 }

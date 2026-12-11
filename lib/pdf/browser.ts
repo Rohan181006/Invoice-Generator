@@ -1,11 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { ServiceUnavailableError } from "@/lib/errors";
 
-type PdfJobOptions = {
-  headerTemplate: string;
-  footerTemplate: string;
-};
-
 const MAX_CONCURRENT_PDF_JOBS = 4;
 // Bound the wait queue so an authenticated user cannot exhaust memory by
 // enqueuing unlimited renders faster than Chromium can drain them.
@@ -136,10 +131,7 @@ async function waitForAssets(page: Page): Promise<void> {
   });
 }
 
-export async function renderInvoicePdfFromUrl(
-  url: string,
-  options: PdfJobOptions,
-): Promise<Buffer> {
+export async function renderInvoicePdfFromUrl(url: string): Promise<Buffer> {
   await acquireSlot();
   try {
     const browser = await getPdfBrowser();
@@ -169,11 +161,9 @@ export async function renderInvoicePdfFromUrl(
       const pdfBuffer = await page.pdf({
         format: "A4",
         printBackground: true,
-        preferCSSPageSize: false,
-        displayHeaderFooter: true,
-        headerTemplate: options.headerTemplate,
-        footerTemplate: options.footerTemplate,
-        margin: { top: "16mm", right: "10mm", bottom: "16mm", left: "10mm" },
+        preferCSSPageSize: true,
+        displayHeaderFooter: false,
+        margin: { top: "0", right: "0", bottom: "0", left: "0" },
       });
       return Buffer.from(pdfBuffer);
     } finally {
