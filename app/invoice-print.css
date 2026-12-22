@@ -207,11 +207,11 @@
 }
 
 .invoice-document .doc-shipment th:nth-child(1) {
-  width: 13%;
+  width: 12%;
 }
 
 .invoice-document .doc-shipment th:nth-child(2) {
-  width: 20%;
+  width: 17%;
 }
 
 .invoice-document .doc-shipment th:nth-child(3) {
@@ -223,19 +223,19 @@
 }
 
 .invoice-document .doc-shipment th:nth-child(5) {
-  width: 5%;
+  width: 7%;
 }
 
 .invoice-document .doc-shipment th:nth-child(6) {
-  width: 5%;
+  width: 9%;
 }
 
 .invoice-document .doc-shipment th:nth-child(7) {
-  width: 16%;
+  width: 15%;
 }
 
 .invoice-document .doc-shipment th:nth-child(8) {
-  width: 16%;
+  width: 15%;
 }
 
 /* BE/SB, HAWB and MAWB identifiers must never break mid-value. */

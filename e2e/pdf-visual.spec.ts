@@ -102,17 +102,13 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     const sheetBgLight = await page
       .locator(".invoice-document")
       .evaluate((el) => getComputedStyle(el).backgroundColor);
-    const toggleBtn = page.getByRole("button", { name: "Toggle dark mode" }).or(
-      page.getByRole("switch", { name: "Toggle dark mode" }),
-    );
-    if ((await toggleBtn.count()) > 0) {
-      await toggleBtn.first().click();
-      await expect(page.locator("html")).toHaveClass(/dark/);
-      const sheetBgDark = await page
-        .locator(".invoice-document")
-        .evaluate((el) => getComputedStyle(el).backgroundColor);
-      expect(sheetBgDark).toBe(sheetBgLight);
-    }
+    // Print route has no app-shell theme toggle, so force the dark class directly.
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    const sheetBgDark = await page
+      .locator(".invoice-document")
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(sheetBgDark).toBe(sheetBgLight);
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
     // 2. 40-row multi-page invoice + long wrapped description
     const manyRows = Array.from({ length: 40 }, (_, i) => ({
