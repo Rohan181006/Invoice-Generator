@@ -105,14 +105,14 @@ function ShowcasePanel({ mode }: { mode: "light" | "dark" }) {
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
-              { name: "Candle", swatch: "bg-candle" },
-              { name: "Coral", swatch: "bg-coral" },
-              { name: "Leaf", swatch: "bg-leaf" },
-              { name: "Juniper", swatch: "bg-juniper" },
-              { name: "Background", swatch: "bg-background" },
-              { name: "Panel", swatch: "bg-panel" },
+              { name: "Canvas", swatch: "bg-background" },
               { name: "Card", swatch: "bg-card" },
-              { name: "Primary Soft", swatch: "bg-primary-soft" },
+              { name: "Soft", swatch: "bg-panel" },
+              { name: "Action", swatch: "bg-primary" },
+              { name: "Rail", swatch: "bg-rail" },
+              { name: "Selected", swatch: "bg-selected" },
+              { name: "Receipt", swatch: "bg-receipt" },
+              { name: "Action Soft", swatch: "bg-primary-soft" },
             ].map((token) => (
               <div
                 key={token.name}
@@ -152,7 +152,7 @@ function ShowcasePanel({ mode }: { mode: "light" | "dark" }) {
         <Card>
           <CardHeader>
             <CardTitle>Invoice details</CardTitle>
-            <CardDescription>Pill buttons, Leaf borders, and Coral focus ring.</CardDescription>
+            <CardDescription>Option C controls, borders, and focus ring.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">

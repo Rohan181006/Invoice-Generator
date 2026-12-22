@@ -17,6 +17,9 @@ async function DashboardContent() {
       canDelete={hasRole(ctx.role, "ADMIN")}
       invoiceCount={summary.invoiceCount}
       recipientCount={summary.recipientCount}
+      workspaceParticularCount={summary.workspaceParticularCount}
+      highCourtCity={summary.highCourtCity}
+      invoiceNumberSetupPending={summary.invoiceNumberSetupPending}
       recentInvoices={summary.recentInvoices}
     />
   );

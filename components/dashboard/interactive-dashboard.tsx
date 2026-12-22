@@ -3,19 +3,21 @@
 import {
   ArrowRight,
   Building2,
+  CheckCircle2,
+  Circle,
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  ListChecks,
   Pencil,
   Printer,
   ShieldCheck,
-  UserPlus,
+  TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { InvoiceNumberSetupDialog } from "@/components/dashboard/invoice-number-setup-dialog";
 import { DeleteInvoiceButton } from "@/components/invoices/delete-invoice-button";
-import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { SpotlightCard } from "@/components/ui/spotlight-card";
 import { Button } from "@/components/ui/button";
 import { formatINR } from "@/lib/gst/money";
 import type { InvoiceSummary } from "@/lib/invoices/serialize";
@@ -27,6 +29,9 @@ type Props = {
   canDelete: boolean;
   invoiceCount: number;
   recipientCount: number;
+  workspaceParticularCount: number;
+  highCourtCity: string;
+  invoiceNumberSetupPending: boolean;
   recentInvoices: InvoiceSummary[];
 };
 
@@ -44,10 +49,10 @@ const quickActions = [
     icon: FileText,
   },
   {
-    href: "/recipients/new",
-    title: "Add recipient",
-    description: "Save customer GSTIN, address, and particulars",
-    icon: UserPlus,
+    href: "/particulars",
+    title: "Shared particulars",
+    description: "Manage reusable descriptions, SAC and tax defaults",
+    icon: ListChecks,
   },
   {
     href: "/tax-bill",
@@ -55,13 +60,14 @@ const quickActions = [
     description: "Review auto-calculated GMR Warehouse Charges and export Excel register",
     icon: FileSpreadsheet,
   },
-  {
-    href: "/settings/company",
-    title: "Company settings",
-    description: "Update logo, signature, bank details, and terms",
-    icon: Building2,
-  },
 ];
+
+function statusBadgeClass(invoice: InvoiceSummary): string {
+  if (invoice.status === "FINAL") {
+    return "bg-status-final-bg text-status-final";
+  }
+  return "bg-status-draft-bg text-status-draft";
+}
 
 export function InteractiveDashboard({
   companyName,
@@ -70,136 +76,280 @@ export function InteractiveDashboard({
   canDelete,
   invoiceCount,
   recipientCount,
+  workspaceParticularCount,
+  highCourtCity,
+  invoiceNumberSetupPending,
   recentInvoices,
 }: Props) {
   const router = useRouter();
 
+  const checklist = [
+    {
+      label: "Add High Court city in Company settings",
+      done: Boolean(highCourtCity.trim()),
+      href: "/settings/company",
+    },
+    {
+      label: "Add your shared particulars",
+      done: workspaceParticularCount > 0,
+      href: "/particulars",
+    },
+    {
+      label: "Add a recipient",
+      done: recipientCount > 0,
+      href: "/recipients/new",
+    },
+    {
+      label: "Set your invoice numbering",
+      done: !invoiceNumberSetupPending,
+      href: "/settings/company",
+    },
+    {
+      label: "Create your first invoice",
+      done: invoiceCount > 0,
+      href: "/invoices/new",
+    },
+  ];
+  const showChecklist = checklist.some((item) => !item.done);
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <InvoiceNumberSetupDialog
+        pending={invoiceNumberSetupPending}
+        isOwner={role === "OWNER"}
+      />
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">
-            Overview of your billing activity, recipients, and recent GST invoices.
+          <p className="text-[13px] font-medium text-muted-foreground">{companyName}</p>
+          <h1 className="mt-1 font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">
+            Welcome to your workspace
+          </h1>
+          <p className="mt-1 text-sm leading-[22px] text-muted-foreground">
+            Build GST invoices from shipments, reuse shared particulars, and keep every recipient
+            statement in one place.
           </p>
         </div>
         <Button asChild className="group">
           <Link href="/invoices/new">
-            <FilePlus2 className="h-4 w-4" />
+            <FilePlus2 className="h-4 w-4" aria-hidden="true" />
             New invoice
-            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            <ArrowRight
+              className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
           </Link>
         </Button>
       </div>
 
-      {/* Interactive overview cards */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <Link href={onboardingCompleted ? "/settings/company" : "/onboarding"} className="block">
-          <SpotlightCard interactive className="h-full">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>{companyName}</CardTitle>
-                <Building2 className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-heading" />
-              </div>
-              <CardDescription>Company profile</CardDescription>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
-              <span>{onboardingCompleted ? "Profile configured" : "Complete company setup"}</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1 group-hover:text-heading" />
-            </CardContent>
-          </SpotlightCard>
-        </Link>
+      {!highCourtCity.trim() && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-status-unpaid bg-status-unpaid-bg px-4 py-3"
+        >
+          <div className="flex items-start gap-3">
+            <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-status-unpaid" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-status-unpaid">Company settings task</p>
+              <p className="text-sm text-status-unpaid">
+                Add your High Court city. New drafts cannot be printed or downloaded until it is
+                saved.
+              </p>
+            </div>
+          </div>
+          <Button asChild variant="outline">
+            <Link href="/settings/company">Open Company settings</Link>
+          </Button>
+        </div>
+      )}
 
-        <Link href="/recipients" className="block">
-          <SpotlightCard interactive className="h-full">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>{recipientCount}</CardTitle>
-                <ShieldCheck className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-heading" />
-              </div>
-              <CardDescription>Recipients</CardDescription>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
-              <span>Role: {role}</span>
-              <span className="inline-flex items-center gap-1 group-hover:text-heading">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Manage
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </span>
-            </CardContent>
-          </SpotlightCard>
-        </Link>
+      {onboardingCompleted && workspaceParticularCount === 0 && (
+        <section className="flex flex-wrap items-center justify-between gap-5 rounded-[12px] bg-rail p-5 text-rail-foreground sm:p-6">
+          <div className="flex items-start gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] bg-brand-mark text-brand-mark-foreground">
+              <ListChecks className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-display text-[22px] font-bold leading-[28px] text-rail-foreground">
+                Add your shared particulars
+              </h2>
+              <p className="mt-1 max-w-2xl text-sm leading-[22px] text-rail-foreground/80">
+                Save the line items you bill for. Description, SAC code and tax defaults are shared
+                across invoices, while amounts are entered per invoice.
+              </p>
+            </div>
+          </div>
+          <Button asChild>
+            <Link href="/particulars">
+              Add particulars
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        </section>
+      )}
 
-        <Link href="/invoices" className="block">
-          <SpotlightCard interactive className="h-full">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>{invoiceCount}</CardTitle>
-                <FileText className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-heading" />
-              </div>
-              <CardDescription>Invoices</CardDescription>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between text-sm text-muted-foreground">
-              <span>View, edit, and print invoices</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1 group-hover:text-heading" />
-            </CardContent>
-          </SpotlightCard>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Link href="/invoices" className="rounded-[12px] border border-border bg-card p-5 shadow-soft transition-colors hover:border-[var(--strong)]">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Invoices
+            </p>
+            <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="mt-3 font-display text-[30px] font-bold leading-[37px] text-heading">
+            {invoiceCount}
+          </p>
+          <p className="mt-1 text-[13px] text-muted-foreground">View, edit, print and download</p>
+        </Link>
+        <Link href="/recipients" className="rounded-[12px] border border-border bg-card p-5 shadow-soft transition-colors hover:border-[var(--strong)]">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Recipients
+            </p>
+            <ShieldCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="mt-3 font-display text-[30px] font-bold leading-[37px] text-heading">
+            {recipientCount}
+          </p>
+          <p className="mt-1 text-[13px] text-muted-foreground">Customers and statements</p>
+        </Link>
+        <Link href="/particulars" className="rounded-[12px] border border-border bg-card p-5 shadow-soft transition-colors hover:border-[var(--strong)]">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Shared particulars
+            </p>
+            <ListChecks className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="mt-3 font-display text-[30px] font-bold leading-[37px] text-heading">
+            {workspaceParticularCount}
+          </p>
+          <p className="mt-1 text-[13px] text-muted-foreground">Reusable catalogue items</p>
+        </Link>
+        <Link
+          href={onboardingCompleted ? "/settings/company" : "/onboarding"}
+          className="rounded-[12px] border border-border bg-card p-5 shadow-soft transition-colors hover:border-[var(--strong)]"
+        >
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Company profile
+            </p>
+            <Building2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+          <p className="mt-3 truncate font-display text-lg font-bold leading-[24px] text-heading">
+            {companyName}
+          </p>
+          <p className="mt-1 text-[13px] text-muted-foreground">
+            {onboardingCompleted ? "Profile configured" : "Complete company setup"}
+          </p>
         </Link>
       </div>
 
-      {/* Quick actions grid */}
+      {showChecklist && (
+        <section className="rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                Your first invoice
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Finish these steps to create and print your first GST invoice.
+              </p>
+            </div>
+            <p className="font-data text-sm text-muted-foreground">
+              {checklist.filter((item) => item.done).length} of {checklist.length} done
+            </p>
+          </div>
+          <ul className="mt-4 grid gap-2 md:grid-cols-2">
+            {checklist.map((item) => (
+              <li key={item.label}>
+                <Link
+                  href={item.href}
+                  className="flex min-h-11 items-center justify-between gap-3 rounded-[8px] border border-border bg-subtle-surface px-3 py-2.5 text-sm transition-colors hover:bg-muted"
+                >
+                  <span className="flex items-center gap-2.5">
+                    {item.done ? (
+                      <CheckCircle2
+                        className="h-5 w-5 shrink-0 text-status-paid"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Circle
+                        className="h-5 w-5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className={item.done ? "text-muted-foreground line-through" : "text-foreground"}>
+                      {item.label}
+                    </span>
+                  </span>
+                  {!item.done && (
+                    <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <div className="space-y-3">
-        <h2 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
           Quick actions
         </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {quickActions.map((action) => {
             const Icon = action.icon;
             return (
-              <Link key={action.href} href={action.href} className="block">
-                <SpotlightCard interactive className="h-full p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="rounded-full bg-primary-soft p-2.5 text-primary-soft-foreground transition-colors group-hover:bg-coral-fill group-hover:text-coral-fill-foreground">
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <ArrowRight className="h-4 w-4 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:text-heading group-hover:opacity-100" />
-                  </div>
-                  <div className="mt-3 font-medium text-heading">{action.title}</div>
-                  <p className="mt-1 text-xs text-muted-foreground">{action.description}</p>
-                </SpotlightCard>
+              <Link
+                key={action.href}
+                href={action.href}
+                className="group rounded-[12px] border border-border bg-card p-4 shadow-soft transition-colors hover:border-[var(--strong)]"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <span className="rounded-[8px] bg-primary-soft p-2.5 text-primary-soft-foreground">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <ArrowRight
+                    className="h-4 w-4 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="mt-3 text-sm font-semibold text-heading">{action.title}</div>
+                <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">
+                  {action.description}
+                </p>
               </Link>
             );
           })}
         </div>
       </div>
 
-      {/* Recent invoices with hover actions */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
             Recent invoices
           </h2>
           <Link
             href="/invoices"
-            className="inline-flex min-h-10 items-center py-2 text-xs font-medium text-primary-soft-foreground hover:underline sm:min-h-0 sm:py-0"
+            className="inline-flex min-h-10 items-center text-[13px] font-semibold text-primary hover:underline sm:min-h-0"
           >
-            View all →
+            View all
           </Link>
         </div>
-        <SpotlightCard>
+        <div className="overflow-hidden rounded-[12px] border border-border bg-card shadow-soft">
           {recentInvoices.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No invoices yet.{" "}
               <Link
                 href="/invoices/new"
-                className="inline-flex min-h-10 items-center py-2 font-medium text-primary-soft-foreground underline sm:min-h-0 sm:py-0"
+                className="inline-flex min-h-10 items-center font-semibold text-primary underline sm:min-h-0"
               >
                 Create your first invoice
               </Link>
               .
             </div>
           ) : (
-            <div className="divide-y">
+            <div className="divide-y divide-border">
               {recentInvoices.map((invoice) => {
                 const editHref = `/invoices/${invoice.id}/edit`;
                 const printHref = `/invoices/${invoice.id}/print`;
@@ -207,33 +357,38 @@ export function InteractiveDashboard({
                   <div
                     key={invoice.id}
                     onClick={() => router.push(editHref)}
-                    className="group flex cursor-pointer items-center justify-between gap-4 px-4 py-3 text-sm transition-colors hover:bg-[var(--table-hover)]"
+                    className="group flex cursor-pointer flex-wrap items-center justify-between gap-4 px-4 py-3 text-sm transition-colors hover:bg-[var(--table-hover)]"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 font-medium">
+                      <div className="flex flex-wrap items-center gap-2 font-semibold text-heading">
                         <span className="truncate">{invoice.invoiceNumber || "Unnumbered"}</span>
-                        <span className="text-muted-foreground">·</span>
-                        <span className="truncate text-muted-foreground">
-                          {invoice.recipientName}
+                        <span
+                          className={`rounded-[6px] px-2 py-0.5 text-[11px] font-semibold ${statusBadgeClass(invoice)}`}
+                        >
+                          {invoice.status === "FINAL" ? "Final" : "Draft"}
                         </span>
                       </div>
-                      <div className="text-xs text-muted-foreground">{invoice.invoiceDate}</div>
+                      <div className="mt-0.5 text-[13px] text-muted-foreground">
+                        {invoice.recipientName} · {invoice.invoiceDate}
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-3">
-                      <span className="font-medium">{formatINR(invoice.grandTotal)}</span>
+                    <div className="flex shrink-0 flex-wrap items-center gap-3">
+                      <span className="font-data font-semibold text-heading">
+                        {formatINR(invoice.grandTotal)}
+                      </span>
                       <div
-                        className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100"
+                        className="flex items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100"
                         onClick={(event) => event.stopPropagation()}
                       >
                         <Button asChild variant="secondary" size="sm">
                           <Link href={editHref}>
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                             Edit
                           </Link>
                         </Button>
                         <Button asChild variant="outline" size="sm">
                           <Link href={printHref}>
-                            <Printer className="h-3.5 w-3.5" />
+                            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                             Print
                           </Link>
                         </Button>
@@ -250,7 +405,7 @@ export function InteractiveDashboard({
               })}
             </div>
           )}
-        </SpotlightCard>
+        </div>
       </div>
     </div>
   );

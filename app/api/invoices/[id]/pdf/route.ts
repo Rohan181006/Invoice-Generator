@@ -87,6 +87,12 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
     }
 
     const model = await timing.measure("db_print_model", () => getInvoicePrintModel(ctx, id));
+    if (model.status === "DRAFT" && !(model.issuer.highCourtCity ?? "").trim()) {
+      return NextResponse.json(
+        { error: "Add High Court city in Company settings before downloading this draft." },
+        { status: 400 },
+      );
+    }
     const token = signPdfRenderToken(ctx, id);
     const renderUrl = buildPdfRenderUrl(id, token);
 

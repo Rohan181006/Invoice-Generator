@@ -91,9 +91,9 @@ export function RecipientsTable({ initialData }: { initialData?: RecipientListRe
         />
       </div>
       <FieldError message={query.isError ? "Could not load recipients." : null} />
-      <div className="overflow-x-auto rounded-[18px] border border-border bg-card shadow-soft">
+      <div className="overflow-x-auto rounded-[12px] border border-border bg-card shadow-soft">
         <table className="w-full text-sm">
-          <thead className="bg-panel text-left">
+          <thead className="bg-panel text-left text-xs uppercase tracking-[0.06em] text-muted-foreground">
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (

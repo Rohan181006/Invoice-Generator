@@ -36,7 +36,7 @@ export default async function OnboardingPage() {
     return (
       <div className="space-y-4">
         <div>
-          <h1 className="text-2xl font-semibold">Company setup</h1>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Company setup</h1>
           <p className="text-sm text-muted-foreground">
             Create your company profile to finish setting up your workspace.
           </p>
@@ -61,7 +61,7 @@ export default async function OnboardingPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">Company setup</h1>
+        <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Company setup</h1>
         <p className="text-sm text-muted-foreground">
           These details appear on your invoices.
         </p>

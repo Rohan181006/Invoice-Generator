@@ -67,6 +67,10 @@ export function CompanyProfileForm({
 
   const onSubmit = form.handleSubmit((values) => {
     setStatus(null);
+    if (!values.highCourtCity?.trim()) {
+      form.setError("highCourtCity", { message: "High Court city is required" });
+      return;
+    }
     save.mutate(values);
   });
 

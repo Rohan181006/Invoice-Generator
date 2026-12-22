@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
 import { toCompanyProfileValues } from "@/lib/company/profile";
-import { companyProfileSchema } from "@/schemas/tenant";
+import { companyProfileSchema, onboardingProfileSchema } from "@/schemas/tenant";
 
 const baseProfile = {
   name: "Demo Traders",
@@ -57,6 +57,14 @@ describe("company profile validation", () => {
     expect(result.success).toBe(false);
   });
 
+  it("accepts legacy profiles without a High Court city but requires it during onboarding", () => {
+    expect(companyProfileSchema.safeParse(baseProfile).success).toBe(true);
+    expect(onboardingProfileSchema.safeParse(baseProfile).success).toBe(false);
+    expect(
+      onboardingProfileSchema.safeParse({ ...baseProfile, highCourtCity: "Mumbai" }).success,
+    ).toBe(true);
+  });
+
   it("accepts a hex accent color and rejects invalid values", () => {
     expect(companyProfileSchema.parse(baseProfile).accentColor).toBe(DEFAULT_ACCENT_COLOR);
     expect(companyProfileSchema.safeParse({ ...baseProfile, accentColor: "blue" }).success).toBe(
@@ -78,5 +86,12 @@ describe("company profile serialization", () => {
     expect(values.bankAccounts[0]?.ifsc).toBe("HDFC0001234");
     expect(values.invoicePrefix).toBe("INV");
     expect(values.accentColor).toBe(DEFAULT_ACCENT_COLOR);
+  });
+
+  it("maps the optional High Court city for legacy and current profiles", () => {
+    expect(toCompanyProfileValues(baseProfile).highCourtCity).toBe("");
+    expect(
+      toCompanyProfileValues({ ...baseProfile, highCourtCity: "Mumbai" }).highCourtCity,
+    ).toBe("Mumbai");
   });
 });

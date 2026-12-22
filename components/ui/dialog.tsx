@@ -11,12 +11,14 @@ export function Dialog({
   children,
   className,
   portal = true,
+  hideClose = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
   className?: string;
   portal?: boolean;
+  hideClose?: boolean;
 }) {
   React.useEffect(() => {
     if (!open) {
@@ -45,18 +47,20 @@ export function Dialog({
       <div
         onClick={(event) => event.stopPropagation()}
         className={cn(
-          "relative max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-[16px] border border-border bg-card p-6 text-card-foreground shadow-popover",
+          "relative max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-[12px] border border-border bg-card p-6 text-card-foreground shadow-popover",
           className,
         )}
       >
-        <button
-          type="button"
-          aria-label="Close dialog"
-          onClick={() => onOpenChange(false)}
-          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        {!hideClose && (
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => onOpenChange(false)}
+            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
         {children}
       </div>
     </div>

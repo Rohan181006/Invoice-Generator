@@ -10,6 +10,7 @@ import { hasRole } from "@/lib/tenancy/types";
 import type { RecipientDetail } from "@/lib/recipients/serialize";
 import { getCompanyProfile } from "@/services/company.service";
 import { getInvoice } from "@/services/invoice.service";
+import { listWorkspaceParticulars } from "@/services/particular.service";
 import { getRecipient, listRecipientOptions } from "@/services/recipient.service";
 
 async function EditInvoiceContent({ id }: { id: string }) {
@@ -21,7 +22,7 @@ async function EditInvoiceContent({ id }: { id: string }) {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-heading">{invoice.invoiceNumber}</h1>
+            <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">{invoice.invoiceNumber}</h1>
             <p className="text-sm text-muted-foreground">Manage invoice</p>
           </div>
           <div className="flex gap-2">
@@ -41,9 +42,10 @@ async function EditInvoiceContent({ id }: { id: string }) {
     );
   }
 
-  const [recipientDetails, profile] = await Promise.all([
+  const [recipientDetails, profile, sharedParticulars] = await Promise.all([
     listRecipientOptions(ctx),
     getCompanyProfile(ctx),
+    listWorkspaceParticulars(ctx),
   ]);
   const selected = recipientDetails.some((detail) => detail.id === invoice.values.recipientId)
     ? undefined
@@ -73,6 +75,7 @@ async function EditInvoiceContent({ id }: { id: string }) {
         defaultTerms={profile.defaultTerms ?? ""}
         defaultNotes={profile.defaultNotes ?? ""}
         initialInvoice={invoice}
+        sharedParticulars={sharedParticulars}
         canEdit={hasRole(ctx.role, "STAFF")}
         canDelete={canManage}
         canFinalize={canManage}

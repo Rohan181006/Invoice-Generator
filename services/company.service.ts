@@ -5,13 +5,31 @@ import { toCompanyProfileValues } from "@/lib/company/profile";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { NotFoundError } from "@/lib/errors";
 import type { TenantFileKind } from "@/lib/gridfs/files";
+import { toObjectId } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
+import { CounterModel } from "@/models/counter.model";
 import { TenantModel } from "@/models/tenant.model";
 import type { CompanyProfileInput, CompanyProfileValues } from "@/schemas/tenant";
+import { financialYearForDate, formatInvoiceNumber } from "./invoice-number.service";
+import { writeAuditLog } from "./audit.service";
 
 export type TenantShellInfo = {
   companyName: string;
   onboardingCompleted: boolean;
+  highCourtCity: string;
+  invoiceNumberSetupPending: boolean;
+  invoiceNumberSetupLastNumber: number;
+  invoiceNumberSetupFinancialYear: string;
+};
+
+export type InvoiceNumberSetupState = {
+  completed: boolean;
+  financialYear: string;
+  prefix: string;
+  lastInvoiceNumber: number;
+  nextSequence: number;
+  previewNumber: string;
+  previewLabel: string;
 };
 
 async function loadTenant(ctx: TenantContext) {
@@ -37,7 +55,9 @@ export const getTenantShellInfo = cache(
       async () => {
         await connectToDatabase();
         const tenant = await TenantModel.findById(ctx.tenantId)
-          .select("onboardingCompleted companyProfile.name name")
+          .select(
+            "onboardingCompleted name companyProfile.name companyProfile.highCourtCity invoiceNumberSetupCompleted invoiceNumberSetupLastNumber invoiceNumberSetupFinancialYear",
+          )
           .lean();
         if (!tenant) {
           throw new NotFoundError("Tenant not found");
@@ -45,6 +65,11 @@ export const getTenantShellInfo = cache(
         return {
           companyName: tenant.companyProfile?.name || tenant.name || "Company",
           onboardingCompleted: Boolean(tenant.onboardingCompleted),
+          highCourtCity: tenant.companyProfile?.highCourtCity ?? "",
+          // Legacy tenants created before numbering setup existed stay on their sequence.
+          invoiceNumberSetupPending: tenant.invoiceNumberSetupCompleted === false,
+          invoiceNumberSetupLastNumber: tenant.invoiceNumberSetupLastNumber ?? 0,
+          invoiceNumberSetupFinancialYear: tenant.invoiceNumberSetupFinancialYear ?? "",
         };
       },
     ),
@@ -92,6 +117,107 @@ export async function updateCompanyProfile(
   }
   invalidateCompanyCaches(ctx.tenantId);
   return toCompanyProfileValues(tenant.companyProfile);
+}
+
+export function buildInvoiceNumberSetupState(
+  profile: Pick<CompanyProfileValues, "invoicePrefix" | "financialYearStartMonth">,
+  options: {
+    now?: Date;
+    completed?: boolean;
+    lastInvoiceNumber?: number;
+    financialYear?: string;
+  } = {},
+): InvoiceNumberSetupState {
+  const now = options.now ?? new Date();
+  const financialYear = options.financialYear || financialYearForDate(now, profile.financialYearStartMonth || 4);
+  const lastInvoiceNumber = Math.max(0, Math.floor(options.lastInvoiceNumber ?? 0));
+  const nextSequence = lastInvoiceNumber + 1;
+  return {
+    completed: Boolean(options.completed),
+    financialYear,
+    prefix: profile.invoicePrefix || "INV",
+    lastInvoiceNumber,
+    nextSequence,
+    previewNumber: formatInvoiceNumber(profile.invoicePrefix || "INV", financialYear, nextSequence),
+    previewLabel: `${nextSequence} | ${financialYear}`,
+  };
+}
+
+export async function getInvoiceNumberSetupState(
+  ctx: TenantContext,
+): Promise<InvoiceNumberSetupState> {
+  await connectToDatabase();
+  const tenant = await TenantModel.findById(ctx.tenantId)
+    .select(
+      "companyProfile.invoicePrefix companyProfile.financialYearStartMonth invoiceNumberSetupCompleted invoiceNumberSetupLastNumber invoiceNumberSetupFinancialYear",
+    )
+    .lean();
+  if (!tenant) {
+    throw new NotFoundError("Tenant not found");
+  }
+  const profile = tenant.companyProfile ?? {};
+  const currentFinancialYear = financialYearForDate(
+    new Date(),
+    profile.financialYearStartMonth || 4,
+  );
+  const storedFinancialYear = tenant.invoiceNumberSetupFinancialYear || "";
+  const lastNumberForCurrentYear =
+    storedFinancialYear === currentFinancialYear ? tenant.invoiceNumberSetupLastNumber ?? 0 : 0;
+  return buildInvoiceNumberSetupState(profile, {
+    completed: tenant.invoiceNumberSetupCompleted !== false,
+    lastInvoiceNumber: lastNumberForCurrentYear,
+    financialYear: currentFinancialYear,
+  });
+}
+
+export async function setInvoiceNumberSetup(
+  ctx: TenantContext,
+  lastInvoiceNumber: number,
+): Promise<InvoiceNumberSetupState> {
+  await connectToDatabase();
+  const tenant = await TenantModel.findById(ctx.tenantId)
+    .select("companyProfile.invoicePrefix companyProfile.financialYearStartMonth")
+    .lean();
+  if (!tenant) {
+    throw new NotFoundError("Tenant not found");
+  }
+  const profile = tenant.companyProfile ?? {};
+  const financialYear = financialYearForDate(
+    new Date(),
+    profile.financialYearStartMonth || 4,
+  );
+  const safeLastNumber = Math.max(0, Math.floor(lastInvoiceNumber));
+  const tenantObjectId = toObjectId(ctx.tenantId, "tenantId");
+
+  await TenantModel.updateOne(
+    { _id: tenantObjectId },
+    {
+      $set: {
+        invoiceNumberSetupCompleted: true,
+        invoiceNumberSetupLastNumber: safeLastNumber,
+        invoiceNumberSetupFinancialYear: financialYear,
+      },
+    },
+  );
+  await CounterModel.findOneAndUpdate(
+    { tenantId: tenantObjectId, financialYear },
+    { $max: { sequence: safeLastNumber }, $set: { seeded: true } },
+    { upsert: true },
+  );
+  await writeAuditLog({
+    tenantId: ctx.tenantId,
+    userId: ctx.userId,
+    action: "SET_INVOICE_NUMBER_START",
+    entity: "Tenant",
+    entityId: ctx.tenantId,
+    metadata: { lastInvoiceNumber: safeLastNumber, financialYear },
+  });
+  invalidateCompanyCaches(ctx.tenantId);
+  return buildInvoiceNumberSetupState(profile, {
+    completed: true,
+    lastInvoiceNumber: safeLastNumber,
+    financialYear,
+  });
 }
 
 export async function setCompanyFile(

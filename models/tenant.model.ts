@@ -31,6 +31,7 @@ export interface ICompanyProfile {
   gstin: string;
   pan: string;
   jurisdiction: string;
+  highCourtCity?: string;
   bankAccounts: IBankAccount[];
   invoicePrefix: string;
   financialYearStartMonth: number;
@@ -42,6 +43,9 @@ export interface ITenant {
   name: string;
   companyProfile: ICompanyProfile;
   onboardingCompleted: boolean;
+  invoiceNumberSetupCompleted?: boolean;
+  invoiceNumberSetupLastNumber?: number;
+  invoiceNumberSetupFinancialYear?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -86,6 +90,7 @@ const companyProfileSchema = new Schema<ICompanyProfile>(
     gstin: { type: String, default: "", trim: true, uppercase: true },
     pan: { type: String, default: "", trim: true, uppercase: true },
     jurisdiction: { type: String, default: "", trim: true },
+    highCourtCity: { type: String, default: "", trim: true },
     bankAccounts: { type: [bankAccountSchema], default: [] },
     invoicePrefix: { type: String, default: "INV", trim: true },
     financialYearStartMonth: { type: Number, default: 4, min: 1, max: 12 },
@@ -100,6 +105,9 @@ const tenantSchema = new Schema<ITenant>(
     name: { type: String, required: true, trim: true },
     companyProfile: { type: companyProfileSchema, required: true },
     onboardingCompleted: { type: Boolean, default: false },
+    invoiceNumberSetupCompleted: { type: Boolean, default: false },
+    invoiceNumberSetupLastNumber: { type: Number, default: 0, min: 0 },
+    invoiceNumberSetupFinancialYear: { type: String, default: "" },
   },
   { timestamps: true },
 );

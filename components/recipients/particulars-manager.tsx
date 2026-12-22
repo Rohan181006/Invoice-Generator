@@ -139,7 +139,7 @@ export function ParticularsManager({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <div className="overflow-x-auto rounded-[16px] border border-border">
+        <div className="overflow-x-auto rounded-[12px] border border-border">
           <table className="w-full text-sm">
             <thead className="bg-panel text-left">
               <tr>
@@ -250,7 +250,7 @@ export function ParticularsManager({
         </Dialog>
 
         {canEdit && (
-          <form onSubmit={onSubmit} className="space-y-4 rounded-[16px] border border-border p-4">
+          <form onSubmit={onSubmit} className="space-y-4 rounded-[12px] border border-border p-4">
             <h3 className="font-medium">{editingId ? "Edit particular" : "Add a particular"}</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">

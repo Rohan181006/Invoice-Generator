@@ -21,6 +21,7 @@ export const companyProfileBaseSchema = z.object({
   gstin: optionalGstinSchema.optional(),
   pan: z.union([panSchema, z.literal("")]).optional(),
   jurisdiction: z.string().trim().max(120).optional(),
+  highCourtCity: z.string().trim().max(120).optional(),
   bankAccounts: z.array(bankAccountSchema).max(10),
   invoicePrefix: z.string().trim().min(1).max(20),
   financialYearStartMonth: z.number().int().min(1).max(12),
@@ -63,8 +64,20 @@ export const companyPreferencesStepSchema = companyProfileBaseSchema.pick({
   defaultTerms: true,
 });
 
-export const onboardingProfileSchema = companyProfileSchema;
+export const onboardingProfileSchema = companyProfileSchema.refine(
+  ({ highCourtCity }) => Boolean(highCourtCity?.trim()),
+  { message: "High Court city is required", path: ["highCourtCity"] },
+);
 
+export const invoiceNumberSetupSchema = z.object({
+  lastInvoiceNumber: z
+    .number()
+    .int("Last invoice number must be a whole number")
+    .min(0, "Last invoice number cannot be negative")
+    .max(999999, "Last invoice number is too large"),
+});
+
+export type InvoiceNumberSetupInput = z.output<typeof invoiceNumberSetupSchema>;
 export type CompanyProfileInput = z.output<typeof companyProfileSchema>;
 export type CompanyProfileValues = z.output<typeof companyProfileBaseSchema>;
 export type OnboardingProfileValues = z.output<typeof onboardingProfileSchema>;

@@ -75,6 +75,7 @@ export interface IIssuerSnapshot {
   gstin: string;
   pan: string;
   jurisdiction: string;
+  highCourtCity?: string;
   logoFileId: string;
   signatureFileId: string;
 }
@@ -212,6 +213,7 @@ const issuerSnapshotSchema = new Schema<IIssuerSnapshot>(
     gstin: { type: String, default: "" },
     pan: { type: String, default: "" },
     jurisdiction: { type: String, default: "" },
+    highCourtCity: { type: String, default: "" },
     logoFileId: { type: String, default: "" },
     signatureFileId: { type: String, default: "" },
   },

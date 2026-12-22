@@ -97,20 +97,29 @@ vi.mock("@/models/user.model", () => ({
   },
 }));
 
-vi.mock("@/models/tenant.model", () => ({
-  TenantModel: {
-    create: async (doc: Omit<StoredTenant, "_id">) => {
-      const created: StoredTenant = { ...doc, _id: new Types.ObjectId() };
-      mem.tenants.push(created);
-      return created;
+vi.mock("@/models/tenant.model", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/models/tenant.model")>();
+  return {
+    ...actual,
+    TenantModel: {
+      create: async (doc: Omit<StoredTenant, "_id">) => {
+        const created: StoredTenant = { ...doc, _id: new Types.ObjectId() };
+        mem.tenants.push(created);
+        return created;
+      },
+      deleteOne: async (filter: Record<string, unknown>) => {
+        mem.tenants = mem.tenants.filter((t) => String(t._id) !== String(filter._id));
+        return { deletedCount: 1 };
+      },
+      updateOne: async () => ({ modifiedCount: 1 }),
+      findById: () => ({
+        select: () => ({
+          lean: async () => null,
+        }),
+      }),
     },
-    deleteOne: async (filter: Record<string, unknown>) => {
-      mem.tenants = mem.tenants.filter((t) => String(t._id) !== String(filter._id));
-      return { deletedCount: 1 };
-    },
-    updateOne: async () => ({ modifiedCount: 1 }),
-  },
-}));
+  };
+});
 
 import { authConfig } from "@/lib/auth/config";
 import { resolveGoogleUser } from "@/lib/auth/google-account";

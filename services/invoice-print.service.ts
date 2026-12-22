@@ -12,6 +12,11 @@ import type {
 } from "@/models/invoice.model";
 import type { IAddress } from "@/models/tenant.model";
 import { connectToDatabase } from "@/lib/db/mongoose";
+import { ValidationError } from "@/lib/errors";
+import {
+  isDraftMissingHighCourtCity,
+  MISSING_HIGH_COURT_CITY_MESSAGE,
+} from "@/lib/company/jurisdiction";
 import { mergeNotesIntoTerms } from "@/lib/gst/invoice-mapper";
 import type { PaymentSummary } from "@/lib/invoices/serialize";
 import { toRecipientDetail } from "@/lib/recipients/serialize";
@@ -66,6 +71,7 @@ function issuerFromProfile(profile: CompanyProfileValues): IIssuerSnapshot {
     gstin: profile.gstin ?? "",
     pan: profile.pan ?? "",
     jurisdiction: profile.jurisdiction ?? "",
+    highCourtCity: profile.highCourtCity ?? "",
     logoFileId: profile.logoFileId ?? "",
     signatureFileId: profile.signatureFileId ?? "",
   };
@@ -134,7 +140,11 @@ async function buildSinglePrintModel(
   prefetchedRecipient?: IRecipientSnapshot,
 ): Promise<InvoicePrintModel> {
   const snapshots = await buildInvoiceSnapshots(ctx, invoice, profile, prefetchedRecipient);
-  return toPrintModel(invoice, profile, snapshots);
+  const model = toPrintModel(invoice, profile, snapshots);
+  if (isDraftMissingHighCourtCity(model)) {
+    throw new ValidationError(MISSING_HIGH_COURT_CITY_MESSAGE);
+  }
+  return model;
 }
 
 function toPrintModel(invoice: IInvoice, profile: CompanyProfileValues, snapshots: InvoiceSnapshots): InvoicePrintModel {

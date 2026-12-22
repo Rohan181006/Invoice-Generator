@@ -145,7 +145,7 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
             </label>
             <Link
               href="/forgot-password"
-              className="font-semibold text-foreground hover:text-coral hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
+              className="font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
             >
               Forgot password?
             </Link>
@@ -161,7 +161,7 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
             Don&apos;t have an account?{" "}
             <Link
               href="/sign-up"
-              className="font-bold text-foreground hover:text-coral hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
+              className="font-bold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
             >
               Create one
             </Link>

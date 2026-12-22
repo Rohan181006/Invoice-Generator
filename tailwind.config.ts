@@ -14,7 +14,14 @@ const config: Config = {
     },
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
+        sans: ["var(--font-onest)", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: [
+          "var(--font-archivo)",
+          "var(--font-onest)",
+          "ui-sans-serif",
+          "system-ui",
+          "sans-serif",
+        ],
       },
       colors: {
         candle: token("--candle"),
@@ -23,6 +30,23 @@ const config: Config = {
         juniper: token("--juniper"),
         "coral-fill": token("--coral-fill"),
         "coral-fill-foreground": token("--coral-fill-foreground"),
+        rail: {
+          DEFAULT: token("--rail"),
+          foreground: token("--rail-text"),
+        },
+        selected: {
+          DEFAULT: token("--selected"),
+          foreground: token("--selected-foreground"),
+          text: token("--selected-text"),
+        },
+        brand: {
+          mark: token("--brand-mark"),
+          "mark-foreground": token("--brand-mark-foreground"),
+        },
+        receipt: {
+          DEFAULT: token("--receipt"),
+          foreground: token("--receipt-foreground"),
+        },
         border: token("--border"),
         input: token("--input"),
         ring: token("--ring"),
@@ -86,16 +110,16 @@ const config: Config = {
         },
       },
       boxShadow: {
-        soft: "0 1px 2px 0 color-mix(in srgb, var(--shadow-color) 6%, transparent), 0 4px 14px -2px color-mix(in srgb, var(--shadow-color) 7%, transparent)",
+        soft: "0 1px 2px 0 color-mix(in srgb, var(--shadow-color) 5%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--shadow-color) 6%, transparent)",
         popover:
           "0 8px 28px -4px color-mix(in srgb, var(--shadow-color) 16%, transparent), 0 2px 6px -1px color-mix(in srgb, var(--shadow-color) 8%, transparent)",
         glow: "0 0 0 3px var(--ring-glow)",
       },
       borderRadius: {
-        xl: "calc(var(--radius) + 2px)",
+        xl: "calc(var(--radius) + 4px)",
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 6px)",
-        sm: "calc(var(--radius) - 10px)",
+        md: "8px",
+        sm: "6px",
       },
     },
   },

@@ -4,9 +4,9 @@ import { Button } from "@/components/ui/button";
 export default function NotFoundPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12 text-foreground">
-      <div className="w-full max-w-md rounded-[22px] border border-border bg-card p-8 text-center shadow-soft space-y-4">
+      <div className="w-full max-w-md rounded-[12px] border border-border bg-card p-8 text-center shadow-soft space-y-4">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">404</p>
-        <h1 className="text-2xl font-semibold text-heading">Page not found</h1>
+        <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Page not found</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           The page or invoice you requested could not be found. It may have been moved or deleted.
         </p>

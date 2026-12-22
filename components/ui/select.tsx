@@ -70,7 +70,7 @@ export function Select({
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
         className={cn(
-          "flex min-h-12 w-full items-center justify-between gap-3 rounded-[12px] border border-input bg-card px-4 py-2 text-left text-sm transition-all duration-150 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60",
+          "flex min-h-11 w-full items-center justify-between gap-3 rounded-[8px] border border-input bg-card px-3.5 py-2 text-left text-sm transition-all duration-150 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60",
           open && "border-[1.5px] border-ring shadow-glow",
           className,
         )}
@@ -104,7 +104,7 @@ export function Select({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-72 overflow-y-auto rounded-[16px] border border-border bg-card p-1.5 shadow-popover">
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 max-h-72 overflow-y-auto rounded-[12px] border border-border bg-card p-1.5 shadow-popover">
           {search && (
             <input
               type="search"

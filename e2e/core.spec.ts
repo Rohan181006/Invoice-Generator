@@ -46,6 +46,19 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       uploadAssets: true,
     });
 
+    // First dashboard visit asks the owner for the last invoice number.
+    const numberingDialog = page.getByRole("dialog");
+    await expect(numberingDialog.getByRole("heading", { name: "Set your invoice numbering" })).toBeVisible();
+    await numberingDialog.getByLabel("Last invoice number").fill("0");
+    await expect(numberingDialog.getByText(/^1 \| \d{4}-\d{2}$/)).toBeVisible();
+    await expect(numberingDialog.getByText(/^Full format: INV\/\d{4}-\d{2}\/0001$/)).toBeVisible();
+    const saveNumbering = page.waitForResponse(
+      (r) => r.url().includes("/api/company/invoice-number-setup") && r.request().method() === "POST",
+    );
+    await numberingDialog.getByRole("button", { name: "Save numbering" }).click();
+    expect((await saveNumbering).status()).toBe(200);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
     await createRecipientViaUi(page, `Alpha Fresh ${tag}`);
     await page.goto("/invoices/new");
     await expect(page.locator(".invoice-document")).toContainText("07AABCS1429B1Z5");
@@ -99,6 +112,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Select Recipient
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: new RegExp(recipientName, "i") }).click();
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
 
     // Open & pick a date in the custom DatePicker
     await page.locator("#invoiceDateTrigger").click();
@@ -122,11 +136,11 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Verify Move Up/Down & Remove row with confirm modal
     await page.getByRole("button", { name: "Add Item" }).click();
     await page.getByLabel("Item 2 description").fill("Temporary Second Row");
-    await page.getByRole("button", { name: "Down" }).nth(0).click();
+    await page.getByRole("button", { name: "Down", exact: true }).nth(0).click();
     await expect(page.getByLabel("Item 2 description")).toHaveValue("Library Warehouse Charge");
-    await page.getByRole("button", { name: "Up" }).nth(1).click();
+    await page.getByRole("button", { name: "Up", exact: true }).nth(1).click();
     await expect(page.getByLabel("Item 1 description")).toHaveValue("Library Warehouse Charge");
-    await page.getByRole("button", { name: "Remove" }).nth(0).click();
+    await page.getByRole("button", { name: "Remove", exact: true }).nth(0).click();
     await expect(page.getByText("Remove item?")).toBeVisible();
     await page.getByRole("button", { name: "Confirm remove" }).click();
     await expect(page.getByText("Remove item?")).toHaveCount(0);
@@ -395,7 +409,10 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto(`/invoices/${id}/edit`);
     const description = page.getByLabel("Item 1 description");
     await expect(description).toBeVisible();
-    await page.clock.install();
+    await page.waitForFunction(() => {
+      const el = document.querySelector('input[aria-label="Item 1 description"]');
+      return !!el && Object.keys(el).some((key) => key.startsWith("__reactProps"));
+    });
 
     let resumeSave!: () => void;
     const hold = new Promise<void>((resolve) => { resumeSave = resolve; });
@@ -410,10 +427,9 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     try {
       const firstSave = page.waitForRequest((request) => request.method() === "PATCH" && request.url().endsWith(`/api/invoices/${id}`));
       await description.fill("First edit");
-      await page.clock.runFor(1900);
       await firstSave;
       await description.fill("Latest edit");
-      await page.clock.runFor(1900);
+      await page.waitForTimeout(2000);
     } finally {
       resumeSave();
     }
@@ -486,6 +502,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.locator('[id="address.state"]').fill("Delhi");
     await page.locator('[id="address.stateCode"]').fill("07");
     await page.locator('[id="address.pincode"]').fill("110001");
+    await page.locator("#highCourtCity").fill("Delhi");
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Finish setup" }).click();
@@ -586,6 +603,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto("/invoices/new");
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: "Neg Client" }).click();
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
     await page.getByLabel("Item 1 description").fill("Consulting Fee");
     await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
     await page.locator('input[name="particulars.0.amountRupees"]').fill("500");
@@ -611,6 +629,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto("/invoices/new");
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: "Neg Client" }).click();
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
     const listBefore = (await (await page.request.get("/api/invoices")).json()) as {
       items: Array<{ invoiceNumber: string }>;
     };
@@ -618,7 +637,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.locator("#invoiceNumber").fill(existingNum);
     await page.getByLabel("Item 1 description").fill("Duplicate Check");
     await page.getByRole("button", { name: "Save draft" }).click();
-    await expect(page.getByText(/already in use/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/already in use/i).first()).toBeVisible({ timeout: 10000 });
 
     // Network failure on save shows error & preserves typed fields
     await page.locator("#invoiceNumber").fill(`INV/NET/${tag}`);

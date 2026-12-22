@@ -55,7 +55,7 @@ export function SpotlightCard({
       ref={ref}
       onPointerMove={handlePointerMove}
       className={cn(
-        "spotlight-card group relative overflow-hidden rounded-[18px] border border-border bg-card text-card-foreground shadow-soft transition-all duration-200",
+        "spotlight-card group relative overflow-hidden rounded-[12px] border border-border bg-card text-card-foreground shadow-soft transition-all duration-200",
         interactive && "cursor-pointer hover:-translate-y-0.5 hover:border-foreground/25 hover:shadow-popover",
         className,
       )}

@@ -179,7 +179,7 @@ export function PrivacySettingsClient({ initialState }: { initialState: PrivacyS
           {exportStatus && <p className="text-sm text-muted-foreground">{exportStatus}</p>}
 
           {state.jobs.some((j) => j.type.startsWith("export_")) && (
-            <div className="overflow-x-auto rounded-[14px] border border-border">
+            <div className="overflow-x-auto rounded-[12px] border border-border">
               <table className="w-full text-left text-sm">
                 <thead className="bg-panel text-xs uppercase text-muted-foreground">
                   <tr>
@@ -233,7 +233,7 @@ export function PrivacySettingsClient({ initialState }: { initialState: PrivacyS
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-panel p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-border bg-panel p-4">
             <div className="flex items-center gap-3">
               <Cookie className="h-5 w-5 text-heading" aria-hidden="true" />
               <div>

@@ -89,7 +89,7 @@ export function TaxBillClient({ initialReport }: { initialReport: MonthlyTaxBill
               id="taxBillMonth"
               value={month}
               onChange={(event) => setMonth(Number(event.target.value))}
-              className="flex h-12 w-44 rounded-[12px] border border-input bg-card px-4 text-sm text-foreground transition-all duration-150 focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+              className="flex h-11 w-44 rounded-[8px] border border-input bg-card px-3 text-sm text-foreground transition-all duration-150 focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
             >
               {MONTHS.map((m) => (
                 <option key={m.value} value={m.value}>

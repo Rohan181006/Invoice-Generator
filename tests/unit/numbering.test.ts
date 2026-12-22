@@ -47,6 +47,16 @@ vi.mock("@/models/counter.model", () => ({
   },
 }));
 
+vi.mock("@/models/tenant.model", () => ({
+  TenantModel: {
+    findById: () => ({
+      select: () => ({
+        lean: async () => null,
+      }),
+    }),
+  },
+}));
+
 vi.mock("@/models/invoice.model", () => ({
   InvoiceModel: {
     find: (filter: Record<string, unknown>) => {

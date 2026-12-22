@@ -301,6 +301,7 @@ function createControlServer({ smtp, identityState, mongoUri }) {
           logoFileId: "",
           signatureFileId: "",
           jurisdiction: "Delhi",
+          highCourtCity: "Delhi",
           address: {
             line1: "Cargo Complex Road",
             line2: "",

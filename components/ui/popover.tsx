@@ -48,7 +48,7 @@ export function Popover({
       {open && (
         <div
           className={cn(
-            "absolute top-[calc(100%+8px)] z-50 rounded-[18px] border border-border bg-card p-4 shadow-popover",
+            "absolute top-[calc(100%+8px)] z-50 rounded-[12px] border border-border bg-card p-4 shadow-popover",
             align === "right" ? "right-0" : "left-0",
             className,
           )}

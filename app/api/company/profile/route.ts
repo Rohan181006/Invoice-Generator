@@ -5,7 +5,10 @@ import { assertSameOrigin } from "@/lib/auth/request-security";
 import { AppError, ForbiddenError } from "@/lib/errors";
 import { getAuthSessionUser, getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
-import { companyProfileSchema } from "@/schemas/tenant";
+import {
+  companyProfileSchema,
+  onboardingProfileSchema,
+} from "@/schemas/tenant";
 import { getCompanyProfile } from "@/services/company.service";
 import { completeOnboardingForUser } from "@/services/tenant.service";
 
@@ -35,7 +38,8 @@ export async function PATCH(request: Request) {
       body && typeof body === "object" && !Array.isArray(body)
         ? { accentColor: DEFAULT_ACCENT_COLOR, ...body }
         : body;
-    const parsed = companyProfileSchema.safeParse(payload);
+    const schema = authUser.onboardingComplete ? companyProfileSchema : onboardingProfileSchema;
+    const parsed = schema.safeParse(payload);
     if (!parsed.success) {
       return NextResponse.json(
         {

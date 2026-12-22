@@ -79,6 +79,46 @@ export type ParticularSummary = {
   lastUsedAt: string;
 };
 
+export type WorkspaceParticularSummary = {
+  id: string;
+  description: string;
+  sacCode: string;
+  defaultTaxType: TaxType;
+  defaultCgstRate: number;
+  defaultSgstRate: number;
+  defaultIgstRate: number;
+  usageCount: number;
+  lastUsedAt: string;
+};
+
+type WorkspaceParticularRecord = {
+  _id: Types.ObjectId | string;
+  description: string;
+  sacCode?: string;
+  defaultTaxType: TaxType;
+  defaultCgstRate: number;
+  defaultSgstRate: number;
+  defaultIgstRate: number;
+  usageCount?: number;
+  lastUsedAt?: Date;
+};
+
+export function toWorkspaceParticularSummary(
+  record: WorkspaceParticularRecord,
+): WorkspaceParticularSummary {
+  return {
+    id: String(record._id),
+    description: record.description,
+    sacCode: record.sacCode ?? "",
+    defaultTaxType: record.defaultTaxType,
+    defaultCgstRate: record.defaultCgstRate,
+    defaultSgstRate: record.defaultSgstRate,
+    defaultIgstRate: record.defaultIgstRate,
+    usageCount: record.usageCount ?? 0,
+    lastUsedAt: record.lastUsedAt?.toISOString() ?? "",
+  };
+}
+
 export function toRecipientSummary(record: RecipientRecord): RecipientSummary {
   return {
     id: String(record._id),

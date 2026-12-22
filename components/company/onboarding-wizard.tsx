@@ -37,7 +37,7 @@ const steps: {
   {
     title: "Address & tax",
     description: "Your registered address and tax identifiers.",
-    fields: ["address.line1", "address.line2", "address.city", "address.state", "address.stateCode", "address.pincode", "gstin"],
+    fields: ["address.line1", "address.line2", "address.city", "address.state", "address.stateCode", "address.pincode", "gstin", "highCourtCity"],
     Content: () => (
       <div className="space-y-6">
         <AddressFields />
@@ -153,7 +153,7 @@ export function OnboardingWizard({
           </CardHeader>
           <CardContent className="space-y-6">
             {needsTenantCreation && step === 3 ? (
-              <div className="space-y-3 rounded-[14px] border border-border bg-panel p-4 text-sm text-muted-foreground">
+              <div className="space-y-3 rounded-[12px] border border-border bg-panel p-4 text-sm text-muted-foreground">
                 <p className="font-medium text-heading">Optional branding</p>
                 <p>
                   Finish creating your company first, then upload your logo and signature anytime

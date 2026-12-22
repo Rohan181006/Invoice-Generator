@@ -238,7 +238,7 @@ export function SignUpForm({
             Already have an account?{" "}
             <Link
               href="/sign-in"
-              className="font-bold text-foreground hover:text-coral hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
+              className="font-bold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
             >
               Sign in
             </Link>

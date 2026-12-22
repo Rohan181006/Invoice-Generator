@@ -23,7 +23,7 @@ export default function TaxBillPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold">Monthly Tax Bill</h1>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Monthly Tax Bill</h1>
           <p className="text-sm text-muted-foreground">
             Review monthly GST registers with auto-calculated GMR Warehouse Charges (18% of Menziz Charges, SAC 996713) and export to Excel.
           </p>

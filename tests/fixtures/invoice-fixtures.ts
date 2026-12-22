@@ -47,6 +47,7 @@ export const VALID_COMPANY_FIXTURE = {
   gstin: "36AAPFU0939F1ZV",
   pan: "AAPFU0939F",
   jurisdiction: "Hyderabad",
+  highCourtCity: "Hyderabad",
   bankAccounts: [
     {
       accountNumber: "123456789012",

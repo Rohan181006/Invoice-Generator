@@ -32,7 +32,7 @@ export function AppShell({
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenMobileMenu={() => setMobileOpen(true)} />
-        <main className="flex-1 print:p-0">{children}</main>
+        <main className="flex-1 bg-background print:p-0">{children}</main>
         {internalOnly && (
           <footer className="no-print border-t border-border px-4 py-2 text-center text-xs text-muted-foreground sm:px-6">
             Internal use only

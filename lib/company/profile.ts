@@ -27,6 +27,7 @@ export function toCompanyProfileValues(profile: StoredCompanyProfile): CompanyPr
     gstin: profile.gstin ?? "",
     pan: profile.pan ?? "",
     jurisdiction: profile.jurisdiction ?? "",
+    highCourtCity: profile.highCourtCity ?? "",
     bankAccounts: (profile.bankAccounts ?? []).map((account) => ({
       accountNumber: account.accountNumber ?? "",
       bankName: account.bankName ?? "",

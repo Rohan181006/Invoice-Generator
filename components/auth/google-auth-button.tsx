@@ -78,7 +78,7 @@ export function GoogleAuthSection({
         aria-busy={loading}
         onClick={() => void handleGoogleSignIn()}
         className={cn(
-          "inline-flex h-[52px] w-full items-center justify-center gap-3 rounded-full border border-input bg-card px-6 text-base font-semibold text-foreground transition-all duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:shadow-glow disabled:pointer-events-none disabled:opacity-70 sm:h-[56px]",
+          "inline-flex h-[52px] w-full items-center justify-center gap-3 rounded-[8px] border border-input bg-card px-6 text-base font-semibold text-foreground transition-all duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:shadow-glow disabled:pointer-events-none disabled:opacity-70 sm:h-[56px]",
         )}
       >
         {loading ? (

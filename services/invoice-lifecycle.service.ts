@@ -56,6 +56,9 @@ export async function finalizeInvoice(
   }
 
   const { reviewKey, snapshots, profile, model } = await buildInvoiceReview(ctx, invoice);
+  if (!(profile.highCourtCity ?? "").trim()) {
+    throw new ValidationError("Add High Court city in Company settings before finalizing this invoice.");
+  }
   if (expectedReviewKey && expectedReviewKey !== reviewKey) throw conflict;
 
   const paid = invoice.totals.advancePaid + (invoice.payments ?? []).reduce((sum, payment) => sum + payment.amount, 0);

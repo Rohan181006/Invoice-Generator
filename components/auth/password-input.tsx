@@ -41,7 +41,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
             aria-invalid={Boolean(error)}
             aria-describedby={error ? `${id}-error` : undefined}
             className={cn(
-              "h-[52px] w-full rounded-[14px] border border-input bg-[var(--auth-input-bg)] pl-12 pr-12 text-base text-foreground transition-all duration-150 placeholder:text-placeholder focus:border-[1.5px] focus:border-ring focus:shadow-glow focus:outline-none sm:h-[56px]",
+              "h-[52px] w-full rounded-[8px] border border-input bg-[var(--auth-input-bg)] pl-12 pr-12 text-base text-foreground transition-all duration-150 placeholder:text-placeholder focus:border-[1.5px] focus:border-ring focus:shadow-glow focus:outline-none sm:h-[56px]",
               error && "border-destructive focus:border-destructive focus:shadow-none",
               className,
             )}
@@ -52,7 +52,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
             onClick={toggleVisibility}
             aria-label={visible ? "Hide password" : "Show password"}
             aria-pressed={visible}
-            className="absolute right-3 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute right-3 flex h-11 w-11 items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {visible ? (
               <EyeOff className="h-5 w-5" aria-hidden="true" />

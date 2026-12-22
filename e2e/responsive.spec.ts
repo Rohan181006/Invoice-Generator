@@ -37,7 +37,7 @@ test.describe("Responsive layout, overflow, mobile drawer, and touch target chec
     });
     expect(recRes.status).toBe(201);
 
-    const routes = ["/dashboard", "/invoices", "/invoices/new", "/recipients", "/settings/company"];
+    const routes = ["/dashboard", "/invoices", "/invoices/new", "/particulars", "/recipients", "/settings/company"];
     const overflowViolations: string[] = [];
     const clippedViolations: string[] = [];
     const touchViolations: Array<{ route: string; label: string; w: number; h: number }> = [];

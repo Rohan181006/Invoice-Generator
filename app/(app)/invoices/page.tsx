@@ -54,7 +54,7 @@ async function InvoicesContent({ params }: { params: SearchParams }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold">Invoices</h1>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Invoices</h1>
           <p className="text-sm text-muted-foreground">Manage, edit, and print your invoices.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -69,7 +69,7 @@ async function InvoicesContent({ params }: { params: SearchParams }) {
 
       <form
         method="GET"
-        className="grid gap-3 rounded-[18px] border border-border bg-card p-5 shadow-soft md:grid-cols-4"
+        className="grid gap-3 rounded-[12px] border border-border bg-card p-5 shadow-soft md:grid-cols-4"
       >
         <div className="space-y-2">
           <Label htmlFor="search">Search</Label>
@@ -81,7 +81,7 @@ async function InvoicesContent({ params }: { params: SearchParams }) {
             id="recipientId"
             name="recipientId"
             defaultValue={recipientId}
-            className="flex h-12 w-full rounded-[12px] border border-input bg-card px-4 text-sm text-foreground transition-all duration-150 focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+            className="flex h-11 w-full rounded-[8px] border border-input bg-card px-3 text-sm text-foreground transition-all duration-150 focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
           >
             <option value="">All</option>
             {recipients.map((recipient) => (

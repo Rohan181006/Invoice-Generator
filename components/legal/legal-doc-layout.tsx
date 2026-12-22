@@ -74,7 +74,7 @@ export function LegalDocLayout({
       <div className="mx-auto flex max-w-6xl flex-col gap-8 lg:flex-row lg:items-start">
         {/* Sticky Table of Contents (Desktop left column) */}
         <aside className="no-print w-full shrink-0 lg:sticky lg:top-8 lg:w-[240px]">
-          <div className="rounded-[18px] border border-border bg-card p-4 shadow-soft">
+          <div className="rounded-[12px] border border-border bg-card p-4 shadow-soft">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               On this page
             </p>
@@ -102,8 +102,8 @@ export function LegalDocLayout({
                       href={ver === meta.currentVersion ? `/${meta.slug}` : `/${meta.slug}/v${ver}`}
                       className={
                         ver === version
-                          ? "rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary-soft-foreground"
-                          : "rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground hover:text-heading"
+                          ? "rounded-[6px] bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary-soft-foreground"
+                          : "rounded-[6px] border border-border px-2.5 py-0.5 text-xs text-muted-foreground hover:text-heading"
                       }
                     >
                       v{ver}
@@ -116,7 +116,7 @@ export function LegalDocLayout({
         </aside>
 
         {/* Main reading container (~760px) */}
-        <article className="legal-print-article w-full max-w-[760px] rounded-[20px] border border-border bg-card p-6 shadow-soft sm:p-10">
+        <article className="legal-print-article w-full max-w-[760px] rounded-[12px] border border-border bg-card p-6 shadow-soft sm:p-10">
           {!isCurrentVersion && (
             <div className="mb-6 rounded-[12px] border border-border bg-panel px-4 py-3 text-sm text-foreground">
               You are viewing an archived version (v{version}).{" "}
@@ -217,7 +217,7 @@ export function LegalDocLayout({
                     tabIndex={0}
                     role="region"
                     aria-label="Document table"
-                    className="overflow-x-auto rounded-[14px] border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="overflow-x-auto rounded-[12px] border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <table className="w-full text-left text-sm">
                       <thead className="bg-panel text-heading">
@@ -251,7 +251,7 @@ export function LegalDocLayout({
 
           <section
             aria-label="Contact us"
-            className="mt-10 rounded-[16px] border border-border bg-panel p-5"
+            className="mt-10 rounded-[12px] border border-border bg-panel p-5"
           >
             <h2 className="text-base font-semibold text-heading">Contact us</h2>
             <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">

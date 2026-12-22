@@ -58,6 +58,7 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
   test("passes axe-core checks on public auth and authenticated pages in light and dark mode", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     const allViolations: Array<{
       page: string;
       id: string;
@@ -102,6 +103,7 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
       "/dashboard",
       "/invoices",
       "/invoices/new",
+      "/particulars",
       "/recipients",
       "/settings/company",
       "/tax-bill",

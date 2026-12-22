@@ -10,7 +10,7 @@ function ProductLogoMark({ size }: { size: "sm" | "lg" }) {
   return (
     <span
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full bg-coral-fill text-coral-fill-foreground shadow-soft",
+        "flex shrink-0 items-center justify-center rounded-[8px] bg-brand-mark text-brand-mark-foreground shadow-soft",
         size === "lg" ? "h-14 w-14" : "h-10 w-10",
       )}
     >
@@ -49,7 +49,7 @@ export function AuthLayout({
         embedded ? "min-h-[680px] overflow-hidden rounded-[24px] border border-border" : "min-h-screen",
       )}
     >
-      {/* Left column: Juniper-to-Coral diagonal brand panel */}
+      {/* Left column: Option C rail brand panel */}
       <section className="bg-auth-brand-panel hidden items-center px-12 py-10 lg:flex xl:pl-[100px] xl:pr-14">
         <div className="max-w-[480px]">
           <ProductLogoMark size="lg" />
@@ -128,7 +128,7 @@ export const AuthTextField = forwardRef<HTMLInputElement, AuthTextFieldProps>(
             aria-invalid={Boolean(error)}
             aria-describedby={error ? `${id}-error` : undefined}
             className={cn(
-              "h-[52px] w-full rounded-[14px] border border-input bg-[var(--auth-input-bg)] pl-12 pr-4 text-base text-foreground transition-all duration-150 placeholder:text-placeholder focus:border-[1.5px] focus:border-ring focus:shadow-glow focus:outline-none sm:h-[56px]",
+              "h-[52px] w-full rounded-[8px] border border-input bg-[var(--auth-input-bg)] pl-12 pr-4 text-base text-foreground transition-all duration-150 placeholder:text-placeholder focus:border-[1.5px] focus:border-ring focus:shadow-glow focus:outline-none sm:h-[56px]",
               error && "border-destructive focus:border-destructive focus:shadow-none",
               className,
             )}
@@ -159,7 +159,7 @@ export function AuthSubmitButton({
       disabled={disabled || loading}
       aria-busy={loading}
       className={cn(
-        "inline-flex h-[56px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground transition-all duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:shadow-glow disabled:pointer-events-none disabled:opacity-70",
+        "inline-flex h-[56px] w-full items-center justify-center gap-2 rounded-[8px] bg-primary px-6 text-base font-semibold text-primary-foreground transition-all duration-150 hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:shadow-glow disabled:pointer-events-none disabled:opacity-70",
         className,
       )}
       {...props}
@@ -192,7 +192,7 @@ export function AuthToast({
       role={isSuccess ? "status" : "alert"}
       aria-live={isSuccess ? "polite" : "assertive"}
       className={cn(
-        "z-50 flex items-start gap-2.5 rounded-[14px] border border-input border-l-4 bg-[var(--auth-card-bg)] px-4 py-3 text-sm shadow-popover",
+        "z-50 flex items-start gap-2.5 rounded-[12px] border border-input border-l-4 bg-[var(--auth-card-bg)] px-4 py-3 text-sm shadow-popover",
         isSuccess
           ? "border-l-leaf text-foreground"
           : "border-l-coral-fill text-destructive",

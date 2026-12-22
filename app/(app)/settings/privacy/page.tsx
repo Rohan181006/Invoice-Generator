@@ -16,7 +16,7 @@ export default function PrivacySettingsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Privacy &amp; Data</h1>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Privacy &amp; Data</h1>
           <p className="text-sm text-muted-foreground">
             Export your data, manage cookies, or delete your account.
           </p>
@@ -24,14 +24,14 @@ export default function PrivacySettingsPage() {
         <nav aria-label="Settings sections" className="flex flex-wrap items-center gap-2">
           <Link
             href="/settings/company"
-            className="inline-flex min-h-10 items-center rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-heading"
+            className="inline-flex min-h-11 items-center rounded-[8px] border border-border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-heading"
           >
             Company
           </Link>
           <Link
             href="/settings/privacy"
             aria-current="page"
-            className="inline-flex min-h-10 items-center rounded-full bg-primary-soft px-4 py-2 text-sm font-semibold text-primary-soft-foreground"
+            className="inline-flex min-h-11 items-center rounded-[8px] bg-primary-soft px-4 py-2 text-sm font-semibold text-primary-soft-foreground"
           >
             Privacy &amp; Data
           </Link>

@@ -7,7 +7,7 @@ export default function NewRecipientPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">New recipient</h1>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">New recipient</h1>
           <p className="text-sm text-muted-foreground">Add a customer to this workspace.</p>
         </div>
         <Button asChild variant="outline">

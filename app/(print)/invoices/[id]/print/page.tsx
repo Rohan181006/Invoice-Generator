@@ -4,6 +4,7 @@ import Link from "next/link";
 import { InvoiceDocument } from "@/components/invoices/invoice-document";
 import { PrintActions } from "@/components/invoices/print-actions";
 import { Button } from "@/components/ui/button";
+import { ValidationError } from "@/lib/errors";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
 
@@ -32,7 +33,32 @@ export default async function PrintInvoicePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const model = await loadPrintModel(id);
+  let model;
+  try {
+    model = await loadPrintModel(id);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return (
+        <div className="mx-auto max-w-xl p-8">
+          <div className="rounded-[12px] border border-border bg-card p-6 shadow-soft">
+            <h1 className="font-heading text-[22px] font-semibold text-heading">
+              Printing is blocked
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">{error.message}</p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button asChild>
+                <Link href="/settings/company">Open Company settings</Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/invoices">Back to invoices</Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    throw error;
+  }
 
   return (
     <div className="invoice-print-page">

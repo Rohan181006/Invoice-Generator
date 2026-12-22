@@ -134,6 +134,7 @@ export async function signUpAndOnboardViaUi(
   await page.locator('[id="address.stateCode"]').fill(opts.stateCode ?? "07");
   await page.locator('[id="address.pincode"]').fill("110037");
   await page.locator("#gstin").fill("07AABCS1429B1Z5");
+  await page.locator("#highCourtCity").fill(opts.stateName ?? "Delhi");
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Step 3: Bank & preferences

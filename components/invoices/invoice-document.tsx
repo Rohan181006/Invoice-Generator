@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { memo, type CSSProperties } from "react";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
+import { jurisdictionSentence, termsWithoutJurisdiction } from "@/lib/company/jurisdiction";
 import { bpsToPercent, formatINR } from "@/lib/gst/money";
 import type { IAddress } from "@/models/tenant.model";
 import type { InvoicePrintModel } from "@/services/invoice-print.service";
@@ -378,8 +379,15 @@ export const InvoiceDocument = memo(function InvoiceDocument({
               GSTIN{" "}
               <span className="doc-ink-strong font-semibold">{model.issuer.gstin || "—"}</span>
             </div>
-            {model.terms && (
-              <div className="doc-ink-muted whitespace-pre-wrap">{model.terms}</div>
+            {termsWithoutJurisdiction(model.terms, model.issuer.highCourtCity) && (
+              <div className="doc-ink-muted whitespace-pre-wrap">
+                {termsWithoutJurisdiction(model.terms, model.issuer.highCourtCity)}
+              </div>
+            )}
+            {jurisdictionSentence(model.issuer.highCourtCity) && (
+              <div className="doc-ink-strong font-medium">
+                {jurisdictionSentence(model.issuer.highCourtCity)}
+              </div>
             )}
           </div>
         </div>

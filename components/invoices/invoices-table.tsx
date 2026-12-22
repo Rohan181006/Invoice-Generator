@@ -95,7 +95,7 @@ export function InvoicesTable({
       </div>
 
       {batchOpen && items.length > 0 && (
-        <div className="flex flex-wrap items-end gap-4 rounded-[18px] border border-border bg-card p-4 shadow-soft">
+        <div className="flex flex-wrap items-end gap-4 rounded-[12px] border border-border bg-card p-4 shadow-soft">
           {selectedIds.length === 0 ? (
             <div className="space-y-1.5">
               <Label htmlFor="batchPageCount">Number of invoices (pages)</Label>
@@ -142,9 +142,9 @@ export function InvoicesTable({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-[18px] border border-border bg-card shadow-soft">
+      <div className="overflow-x-auto rounded-[12px] border border-border bg-card shadow-soft">
         <table className="w-full text-sm">
-          <thead className="bg-panel text-left">
+          <thead className="bg-panel text-left text-xs uppercase tracking-[0.06em] text-muted-foreground">
             <tr>
               <th className="w-10 p-3">
                 <input

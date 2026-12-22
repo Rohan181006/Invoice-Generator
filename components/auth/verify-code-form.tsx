@@ -231,7 +231,7 @@ function VerifyCodeInner({
       {devCode && (
         <div
           role="status"
-          className="rounded-[14px] border border-dashed border-input bg-panel px-4 py-3 text-sm text-muted-foreground"
+          className="rounded-[8px] border border-dashed border-input bg-panel px-4 py-3 text-sm text-muted-foreground"
         >
           <p className="font-semibold text-heading">Development mode</p>
           <p className="mt-1">
@@ -277,7 +277,7 @@ function VerifyCodeInner({
                       onKeyDown={(event) => handleKeyDown(index, event)}
                       onPaste={handlePaste}
                       className={cn(
-                        "h-14 w-11 rounded-[14px] border border-input bg-[var(--auth-input-bg)] text-center text-2xl font-bold text-heading transition-all duration-150 focus:border-[1.5px] focus:border-ring focus:shadow-glow focus:outline-none sm:h-[64px] sm:w-[56px]",
+                        "h-14 w-11 rounded-[8px] border border-input bg-[var(--auth-input-bg)] text-center text-2xl font-bold text-heading transition-all duration-150 focus:border-[1.5px] focus:border-ring focus:shadow-glow focus:outline-none sm:h-[64px] sm:w-[56px]",
                         errorMessage && "border-destructive focus:border-destructive focus:shadow-none",
                       )}
                     />
@@ -314,7 +314,7 @@ function VerifyCodeInner({
 
           <Link
             href="/forgot-password"
-            className="text-sm font-bold text-foreground hover:text-coral hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
+            className="text-sm font-bold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
           >
             Change email
           </Link>

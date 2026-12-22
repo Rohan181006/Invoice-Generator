@@ -3,6 +3,7 @@ import { toObjectId } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { CounterModel } from "@/models/counter.model";
 import { InvoiceModel } from "@/models/invoice.model";
+import { TenantModel } from "@/models/tenant.model";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -54,18 +55,26 @@ async function seedCounterSequenceForFinancialYear(
 
   // Only inspect invoices belonging to the same financial year so April 1 rollovers restart at 0001.
   const fyRegex = new RegExp(`/${escapeRegex(financialYear)}/`);
-  const existingInvoices = await InvoiceModel.find({
-    tenantId,
-    invoiceNumber: { $regex: fyRegex },
-  })
-    .select("invoiceNumber")
-    .lean();
+  const [existingInvoices, tenant] = await Promise.all([
+    InvoiceModel.find({
+      tenantId,
+      invoiceNumber: { $regex: fyRegex },
+    })
+      .select("invoiceNumber")
+      .lean(),
+    TenantModel.findById(tenantId)
+      .select("invoiceNumberSetupLastNumber invoiceNumberSetupFinancialYear")
+      .lean(),
+  ]);
 
   let maxSeq = 0;
   for (const doc of existingInvoices) {
     if (typeof doc.invoiceNumber === "string") {
       maxSeq = Math.max(maxSeq, extractTrailingSequence(doc.invoiceNumber));
     }
+  }
+  if (tenant?.invoiceNumberSetupFinancialYear === financialYear) {
+    maxSeq = Math.max(maxSeq, tenant.invoiceNumberSetupLastNumber ?? 0);
   }
 
   try {

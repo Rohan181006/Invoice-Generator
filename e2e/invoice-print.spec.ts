@@ -105,7 +105,7 @@ test.describe("Invoice print & PDF contract", () => {
     // Live Preview keeps its app panel but adopts the heavy invoice typography.
     await page.goto(`/invoices/${invoice.id}/edit`);
     await expect(page.locator(".invoice-preview")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Preview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Live preview" })).toBeVisible();
     const previewHead = page.locator(".invoice-preview .doc-particulars th").first();
     await expect(previewHead).toHaveCSS("font-weight", "800");
     await expect(previewHead).toHaveCSS("color", "rgb(11, 18, 32)");

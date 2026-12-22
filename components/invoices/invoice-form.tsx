@@ -5,8 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
+  ExternalLink,
   Plus,
   Printer,
   Trash2,
@@ -27,7 +30,6 @@ import {
 import { DeleteInvoiceButton } from "@/components/invoices/delete-invoice-button";
 import { InvoiceDocument } from "@/components/invoices/invoice-document";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { DatePickerInput } from "@/components/ui/date-picker";
 import { FieldError } from "@/components/ui/field-error";
 
@@ -40,6 +42,7 @@ import { Label } from "@/components/ui/label";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
+import { jurisdictionSentence } from "@/lib/company/jurisdiction";
 import { determineGstType, type GstType } from "@/lib/gst/calculate";
 import {
   calculateFromForm,
@@ -55,7 +58,11 @@ import {
   rupeesToPaise,
 } from "@/lib/gst/money";
 import type { InvoiceDetail } from "@/lib/invoices/serialize";
-import type { ParticularSummary, RecipientDetail } from "@/lib/recipients/serialize";
+import type {
+  ParticularSummary,
+  RecipientDetail,
+  WorkspaceParticularSummary,
+} from "@/lib/recipients/serialize";
 import { cn, parseNumericInput, sanitizeNumericInput } from "@/lib/utils";
 import {
   invoiceFormSchema,
@@ -87,6 +94,7 @@ type Props = {
   defaultTerms: string;
   defaultNotes: string;
   initialInvoice?: InvoiceDetail;
+  sharedParticulars?: WorkspaceParticularSummary[];
   canEdit?: boolean;
   canDelete?: boolean;
   canFinalize?: boolean;
@@ -146,22 +154,18 @@ function buildDefaults(props: Props): InvoiceFormValues {
   if (props.initialInvoice) {
     return props.initialInvoice.values;
   }
-  const first = props.recipients[0];
-  const gstType = first
-    ? determineGstType(props.issuerStateCode, first.stateCode)
-    : "INTRA_STATE";
 
   return {
-    recipientId: first?.id ?? "",
+    recipientId: "",
     invoiceNumber: "",
     invoiceDate: new Date().toISOString().slice(0, 10),
-    placeOfSupplyStateCode: first?.stateCode ?? props.issuerStateCode,
-    gstType,
+    placeOfSupplyStateCode: props.issuerStateCode,
+    gstType: "INTRA_STATE",
     gstTypeOverridden: false,
     shipper: "",
     issuerBillNumber: "",
-    recipientName: first?.name ?? "",
-    recipientGstin: first?.gstin ?? "",
+    recipientName: "",
+    recipientGstin: "",
     shipmentRows: [],
     particulars: [
       {
@@ -169,7 +173,7 @@ function buildDefaults(props: Props): InvoiceFormValues {
         sacCode: "",
         taxType: "TAXABLE",
         amountRupees: 0,
-        ...ratesForGstType(gstType),
+        ...ratesForGstType("INTRA_STATE"),
       },
     ],
     advancePaidRupees: 0,
@@ -216,12 +220,14 @@ function Field({
   type = "text",
   step,
   placeholder,
+  disabled = false,
 }: {
   name: FieldPath<InvoiceFormValues>;
   label: string;
   type?: "text" | "date" | "number" | "email";
   step?: string;
   placeholder?: string;
+  disabled?: boolean;
 }) {
   const { register } = useFormContext<InvoiceFormValues>();
 
@@ -242,6 +248,7 @@ function Field({
           type="text"
           inputMode={allowDecimal ? "decimal" : "numeric"}
           placeholder={placeholder}
+          disabled={disabled}
           {...registration}
           onChange={(event) => {
             const clean = sanitizeNumericInput(event.target.value, allowDecimal);
@@ -260,7 +267,13 @@ function Field({
       <Label htmlFor={name} className="text-xs font-medium text-muted-foreground">
         {label}
       </Label>
-      <Input id={name} type={type} placeholder={placeholder} {...register(name)} />
+      <Input
+        id={name}
+        type={type}
+        placeholder={placeholder}
+        disabled={disabled}
+        {...register(name)}
+      />
     </div>
   );
 }
@@ -323,6 +336,7 @@ const ParticularItemRow = memo(function ParticularItemRow({
   expanded,
   canMoveDown,
   canRemove,
+  amountsUnlocked,
   onToggleExpand,
   onSaveToLibrary,
   onMoveRow,
@@ -332,6 +346,7 @@ const ParticularItemRow = memo(function ParticularItemRow({
   expanded: boolean;
   canMoveDown: boolean;
   canRemove: boolean;
+  amountsUnlocked: boolean;
   onToggleExpand: (index: number) => void;
   onSaveToLibrary: (index: number) => void;
   onMoveRow: (from: number, to: number) => void;
@@ -339,7 +354,7 @@ const ParticularItemRow = memo(function ParticularItemRow({
 }) {
   const { register } = useFormContext<InvoiceFormValues>();
   return (
-    <div className="space-y-2.5 rounded-[14px] border border-border bg-card p-3">
+    <div className="space-y-2.5 rounded-[12px] border border-border bg-card p-3">
       <Input
         aria-label={`Item ${index + 1} description`}
         placeholder={`Item #${index + 1} description`}
@@ -403,7 +418,8 @@ const ParticularItemRow = memo(function ParticularItemRow({
             </Label>
             <select
               id={`particulars.${index}.taxType`}
-              className="flex h-12 w-full rounded-[12px] border border-input bg-card px-3 text-sm text-foreground focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+              disabled={!amountsUnlocked}
+              className="flex h-11 w-full rounded-[8px] border border-input bg-card px-3 text-sm text-foreground focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted disabled:text-placeholder"
               {...register(`particulars.${index}.taxType`)}
             >
               <option value="TAXABLE">Taxable</option>
@@ -415,24 +431,28 @@ const ParticularItemRow = memo(function ParticularItemRow({
             label="Amount (Rs)"
             type="number"
             step="0.01"
+            disabled={!amountsUnlocked}
           />
           <Field
             name={`particulars.${index}.cgstPercent`}
             label="CGST %"
             type="number"
             step="0.01"
+            disabled={!amountsUnlocked}
           />
           <Field
             name={`particulars.${index}.sgstPercent`}
             label="SGST %"
             type="number"
             step="0.01"
+            disabled={!amountsUnlocked}
           />
           <Field
             name={`particulars.${index}.igstPercent`}
             label="IGST %"
             type="number"
             step="0.01"
+            disabled={!amountsUnlocked}
           />
         </div>
       )}
@@ -450,7 +470,8 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   defaultTerms,
   initialInvoice,
   isSaving,
-  onPrintClick,
+  disabledReason,
+  onOpenFullPreview,
 }: {
   control: Control<InvoiceFormValues>;
   defaultValues: InvoiceFormValues;
@@ -461,7 +482,8 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
   defaultTerms: string;
   initialInvoice?: InvoiceDetail;
   isSaving: boolean;
-  onPrintClick: () => void;
+  disabledReason: string | null;
+  onOpenFullPreview: () => void;
 }) {
   const watched = useWatch({ control, defaultValue: defaultValues });
   const [debouncedValues, setDebouncedValues] = useState<InvoiceFormValues>(defaultValues);
@@ -511,6 +533,7 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
         gstin: issuerProfile.gstin ?? "",
         pan: "",
         jurisdiction: "",
+        highCourtCity: issuerProfile.highCourtCity ?? "",
         logoFileId: issuerProfile.logoFileId ?? "",
         signatureFileId: issuerProfile.signatureFileId ?? "",
       },
@@ -596,32 +619,40 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
     selectedRecipient,
   ]);
 
-  const canPrint = activeInvoiceId || invoiceFormSchema.safeParse(deferredValues).success;
-
   return (
-    <div className="flex flex-col rounded-[18px] border border-border bg-panel p-6 shadow-soft">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold tracking-tight text-heading">Preview</h2>
+    <div className="flex flex-col rounded-[12px] border border-border bg-card p-3 shadow-soft">
+      <div className="mb-3 flex items-center justify-between gap-3 px-1">
+        <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+          Live preview
+        </h2>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={isSaving || !canPrint}
-          onClick={onPrintClick}
+          disabled={isSaving || Boolean(disabledReason)}
+          onClick={onOpenFullPreview}
         >
-          <Printer className="h-3.5 w-3.5" />
-          <span>Print / PDF</span>
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Open full preview</span>
         </Button>
       </div>
-      <p className="no-print mb-3 text-xs text-muted-foreground">
+      <p className="no-print mb-3 px-1 text-xs text-muted-foreground">
         In the print dialog, set Margins to None and untick Headers and footers if they still
         appear.
       </p>
+      {disabledReason && (
+        <div
+          role="status"
+          className="mb-3 rounded-[8px] bg-status-partial-bg px-3 py-2 text-xs font-medium text-status-partial"
+        >
+          {disabledReason}
+        </div>
+      )}
       <div
         tabIndex={0}
         role="region"
         aria-label="Invoice live preview"
-        className="max-h-[calc(100vh-12rem)] flex-1 overflow-auto rounded-[16px] border border-border shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="max-h-[calc(100vh-14rem)] flex-1 overflow-auto rounded-[8px] border border-border shadow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <InvoiceDocument model={previewModel} preview />
       </div>
@@ -637,9 +668,12 @@ export function InvoiceForm(props: Props) {
   );
   const activeInvoiceIdRef = useRef<string | undefined>(props.initialInvoice?.id);
   const [message, setMessage] = useState("");
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [libraryMode, setLibraryMode] = useState<"recipient" | "shared" | null>(null);
   const [librarySearch, setLibrarySearch] = useState("");
+  const [sharedSearch, setSharedSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [sharedSelectedIds, setSharedSelectedIds] = useState<Set<string>>(new Set());
   const [previewOpen, setPreviewOpen] = useState(true);
   const [recipientSearch, setRecipientSearch] = useState("");
   const [selectedSearchRecipient, setSelectedSearchRecipient] = useState<RecipientOption>();
@@ -649,11 +683,14 @@ export function InvoiceForm(props: Props) {
   const [finalizing, setFinalizing] = useState(false);
   const [reviewError, setReviewError] = useState("");
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [detailsConfirmed, setDetailsConfirmed] = useState(Boolean(props.initialInvoice));
   const [pendingDeleteRow, setPendingDeleteRow] = useState<{
     kind: "particular" | "shipment";
     index: number;
   } | null>(null);
   const [expandedItems, setExpandedItems] = useState<Record<number, boolean>>({});
+  const libraryOpen = libraryMode === "recipient";
+  const sharedOpen = libraryMode === "shared";
 
   const defaults = useMemo(() => buildDefaults(props), [props]);
 
@@ -681,6 +718,7 @@ export function InvoiceForm(props: Props) {
   const gstType = useWatch({ control, name: "gstType" });
   const invoiceDateValue = useWatch({ control, name: "invoiceDate" });
   const signatureEnabled = useWatch({ control, name: "signatureEnabled" });
+  const watchedValues = useWatch({ control }) as InvoiceFormValues;
 
   const selectedRecipient = useMemo(
     () => props.recipients.find((item) => item.id === recipientId) ??
@@ -769,6 +807,7 @@ export function InvoiceForm(props: Props) {
       activeInvoiceIdRef.current = invoice.id;
       savedInvoiceRef.current = invoice;
       setActiveInvoiceId(invoice.id);
+      setSaveError(null);
       lastSavedRef.current = JSON.stringify(variables.values);
       const current = invoiceFormSchema.safeParse(getValues());
       const hasNewEdits = !current.success || JSON.stringify(current.data) !== lastSavedRef.current;
@@ -782,6 +821,11 @@ export function InvoiceForm(props: Props) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ids: libraryIds }),
         }).catch(() => undefined);
+        void fetch("/api/particulars/use", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: libraryIds }),
+        }).catch(() => undefined);
       }
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
       setMessage(hasNewEdits ? "" : variables.mode === "autosave" ? "All changes saved" : "Invoice saved");
@@ -791,6 +835,7 @@ export function InvoiceForm(props: Props) {
     },
     onError: (error) => {
       setHasUnsavedChanges(true);
+      setSaveError(error.message);
       setMessage(error.message);
     },
   });
@@ -877,6 +922,28 @@ export function InvoiceForm(props: Props) {
 
   const libraryItems = Array.isArray(libraryQuery.data) ? libraryQuery.data : [];
 
+  const sharedQuery = useQuery({
+    queryKey: ["invoice-shared-particulars", sharedSearch],
+    enabled: sharedOpen,
+    staleTime: 5 * 60 * 1000,
+    initialData:
+      props.sharedParticulars && sharedSearch.trim() === "" ? props.sharedParticulars : undefined,
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (sharedSearch.trim()) params.set("search", sharedSearch.trim());
+      const response = await fetch(`/api/particulars?${params.toString()}`);
+      const data = (await response.json()) as {
+        items?: WorkspaceParticularSummary[];
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error ?? "Loading shared particulars failed");
+      }
+      return Array.isArray(data.items) ? data.items : [];
+    },
+  });
+  const sharedItems = Array.isArray(sharedQuery.data) ? sharedQuery.data : [];
+
   function addItemRow() {
     particularsArray.append({
       description: "",
@@ -942,7 +1009,28 @@ export function InvoiceForm(props: Props) {
       });
     appendParticularsWithoutBlankDefault(selectedLines);
     setSelectedIds(new Set());
-    setLibraryOpen(false);
+    setLibraryMode(null);
+  }
+
+  function addFromShared() {
+    const selectedLines = sharedItems
+      .filter((item) => sharedSelectedIds.has(item.id))
+      .map(
+        (item): InvoiceParticularFormValue => ({
+          libraryId: item.id,
+          description: item.description,
+          sacCode: item.sacCode,
+          taxType: item.defaultTaxType,
+          amountRupees: 0,
+          cgstPercent: bpsToPercent(item.defaultCgstRate),
+          sgstPercent: bpsToPercent(item.defaultSgstRate),
+          igstPercent: bpsToPercent(item.defaultIgstRate),
+        }),
+      );
+    appendParticularsWithoutBlankDefault(selectedLines);
+    setSharedSelectedIds(new Set());
+    setLibraryMode(null);
+    setMessage("Shared particulars added with blank amounts");
   }
 
   async function addFromPrevious() {
@@ -1045,12 +1133,69 @@ export function InvoiceForm(props: Props) {
   const openPrintView = useCallback(async () => {
     try {
       const saved = await flushDraft("manual");
-      if (saved) router.push(`/invoices/${saved.id}/print`);
-      else setMessage("Complete the required fields before opening print preview.");
+      if (saved) {
+        router.push(`/invoices/${saved.id}/print`);
+      } else {
+        setMessage("Complete the required fields before opening print preview.");
+      }
     } catch {
       // The save mutation already shows the actionable error.
     }
   }, [flushDraft, router]);
+
+  const downloadPdf = useCallback(async () => {
+    try {
+      const saved = await flushDraft("manual");
+      if (!saved) {
+        setMessage("Complete the required fields before downloading the PDF.");
+        return;
+      }
+      const response = await fetch(`/api/invoices/${saved.id}/pdf`);
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? "Downloading the PDF failed.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const filename = (saved.invoiceNumber || saved.id).replace(/[^a-zA-Z0-9-_]/g, "_");
+      link.href = url;
+      link.download = `invoice-${filename}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : "Downloading the PDF failed.";
+      setSaveError(errorMessage);
+      setMessage(errorMessage);
+    }
+  }, [flushDraft]);
+
+  const detailsComplete = Boolean(
+    recipientId &&
+      invoiceDateValue &&
+      watchedValues.recipientName?.trim() &&
+      watchedValues.placeOfSupplyStateCode &&
+      watchedValues.gstType,
+  );
+  const draftValidation = useMemo(
+    () => invoiceFormSchema.safeParse(watchedValues),
+    [watchedValues],
+  );
+  const missingHighCourtCity = !(props.issuerProfile?.highCourtCity ?? "").trim();
+  const printDisabledReason = missingHighCourtCity
+    ? "Add High Court city in Company settings before printing or downloading."
+    : !detailsConfirmed
+      ? "Confirm Shipment & GST details before printing or downloading."
+      : !draftValidation.success
+        ? "Complete all required invoice fields before printing or downloading."
+        : saveError
+          ? `Cannot print or download while saving fails: ${saveError}`
+          : saveMutation.isPending
+            ? "Saving draft…"
+            : null;
 
   const displayedRecipients = searchTerm ? recipientSearchQuery.data ?? [] : props.recipients;
   const toSelectOption = (recipient: RecipientOption): SelectOption => ({
@@ -1064,71 +1209,134 @@ export function InvoiceForm(props: Props) {
     ),
   });
 
+  const currentStatus = props.initialInvoice?.status ?? "DRAFT";
+  const saveStatusText = saveMutation.isPending
+    ? "Saving…"
+    : saveError
+      ? saveError
+      : message || (hasUnsavedChanges ? "Unsaved changes" : activeInvoiceId ? "All changes saved" : "Autosave active");
+
   return (
     <FormProvider {...form}>
       <div className="-m-4 sm:-m-6">
-        {/* Page header row */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-background px-6 py-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <h1 className="text-2xl font-semibold tracking-tight text-heading">
-              {props.pageTitle ?? (props.initialInvoice ? "Edit Invoice" : "New Invoice")}
-            </h1>
-            <span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
-            <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">
-              <span>Show Preview</span>
-              <Switch
-                aria-label="Show Preview"
-                checked={previewOpen}
-                onCheckedChange={setPreviewOpen}
-              />
-            </label>
-            <span role="status" className="text-xs text-muted-foreground">
-              {saveMutation.isPending ? "Saving…" : message || (hasUnsavedChanges ? "Unsaved changes" : "Autosave active")}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {props.canDelete && activeInvoiceId && (
-              <DeleteInvoiceHeaderAction control={control} activeInvoiceId={activeInvoiceId} />
-            )}
-            <Button asChild variant="outline">
-              <Link href="/invoices" onClick={() => router.refresh()}>
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Back</span>
-              </Link>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={props.canEdit === false || saveMutation.isPending || reviewing || !!review}
-              onClick={() => void submitAsDraft()}
-            >
-              Save draft
-            </Button>
-            {props.canFinalize && (
-              <Button type="button" disabled={props.canEdit === false || reviewing} onClick={() => void openReview()}>
-                {reviewing ? "Opening review…" : "Review invoice"}
+        <div className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/invoices" onClick={() => router.refresh()}>
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  <span>Back</span>
+                </Link>
               </Button>
-            )}
+              <span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
+              <h1 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                {props.pageTitle ?? (props.initialInvoice ? "Edit Invoice" : "New Invoice")}
+              </h1>
+              <span
+                className={cn(
+                  "rounded-[6px] px-2 py-0.5 text-[11px] font-semibold",
+                  currentStatus === "FINAL"
+                    ? "bg-status-final-bg text-status-final"
+                    : "bg-status-draft-bg text-status-draft",
+                )}
+              >
+                {currentStatus === "FINAL" ? "Final" : "Draft"}
+              </span>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">
+                <span>Show Preview</span>
+                <Switch
+                  aria-label="Show Preview"
+                  checked={previewOpen}
+                  onCheckedChange={setPreviewOpen}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {props.canDelete && activeInvoiceId && (
+                <DeleteInvoiceHeaderAction control={control} activeInvoiceId={activeInvoiceId} />
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={props.canEdit === false || saveMutation.isPending || reviewing || !!review}
+                onClick={() => void submitAsDraft()}
+              >
+                Save draft
+              </Button>
+              {props.canFinalize && (
+                <Button
+                  type="button"
+                  disabled={props.canEdit === false || reviewing}
+                  onClick={() => void openReview()}
+                >
+                  {reviewing ? "Opening review…" : "Review invoice"}
+                </Button>
+              )}
+            </div>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-[var(--subtle-surface)] px-4 py-2.5 sm:px-6">
+            <p role="status" aria-live="polite" className="text-xs font-medium text-muted-foreground">
+              {saveStatusText}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={props.canEdit === false || reviewing || Boolean(printDisabledReason)}
+                onClick={() => void openPrintView()}
+              >
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Print</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={props.canEdit === false || reviewing || Boolean(printDisabledReason)}
+                onClick={() => void downloadPdf()}
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Download PDF</span>
+              </Button>
+            </div>
+          </div>
+          {printDisabledReason && (
+            <div
+              role="note"
+              className="border-t border-border bg-status-partial-bg px-4 py-2 text-xs font-medium text-status-partial sm:px-6"
+            >
+              {printDisabledReason}
+            </div>
+          )}
         </div>
 
-        {/* Two-column layout */}
         <div
           className={cn(
-            "grid gap-4 p-6",
-            previewOpen && props.issuerProfile ? "grid-cols-1 lg:grid-cols-2 lg:items-stretch" : "grid-cols-1",
+            "grid gap-5 p-4 sm:p-6",
+            previewOpen && props.issuerProfile
+              ? "grid-cols-1 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] xl:items-start"
+              : "grid-cols-1",
           )}
         >
-          {/* Left card: Invoice details form */}
           <form onSubmit={submitAsDraft} className="flex flex-col">
-            <fieldset disabled={props.canEdit === false || reviewing || !!review} className="flex-1">
-              <Card className="h-full space-y-6 p-6">
-                {/* Section 1: Invoice details */}
-                <section className="space-y-4">
-                  <h2 className="text-xl font-semibold tracking-tight text-heading">
-                    Invoice details
-                  </h2>
+            <fieldset disabled={props.canEdit === false || reviewing || !!review} className="min-w-0">
+              <div className="space-y-5">
+                {/* Section 1: Recipient and invoice */}
+                <section className="space-y-4 rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft font-data text-xs font-semibold text-primary-soft-foreground">
+                      01
+                    </span>
+                    <div>
+                      <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                        Recipient and invoice
+                      </h2>
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        Choose who you are billing and the invoice date.
+                      </p>
+                    </div>
+                  </div>
 
                   <div className="space-y-1.5">
                     <Label htmlFor="recipientSelect" className="text-xs font-medium text-muted-foreground">
@@ -1194,184 +1402,23 @@ export function InvoiceForm(props: Props) {
                   </div>
                 </section>
 
-                <div className="border-t border-border" />
-
-                {/* Section 2: Invoice items */}
-                <section className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-xl font-semibold tracking-tight text-heading">
-                      Invoice items
-                    </h2>
-                    <div className="flex flex-wrap gap-2">
-                      <Button type="button" variant="outline" size="sm" onClick={addFromPrevious}>
-                        Use previous
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setLibraryOpen((open) => !open)}
-                      >
-                        Saved particulars
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground">Currency</p>
-                    <p className="text-sm text-foreground">Indian rupee (INR)</p>
-                  </div>
-
-                  {libraryOpen && (
-                    <div className="space-y-3 rounded-[14px] border border-border bg-panel p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Input
-                          className="h-10 max-w-xs"
-                          placeholder="Search description or SAC code"
-                          value={librarySearch}
-                          onChange={(event) => setLibrarySearch(event.target.value)}
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={addFromLibrary}
-                          disabled={selectedIds.size === 0}
-                        >
-                          Add selected ({selectedIds.size})
-                        </Button>
-                      </div>
-                      <div className="overflow-x-auto rounded-[12px] border border-border bg-card">
-                        <table className="w-full text-xs">
-                          <thead className="bg-panel text-left text-muted-foreground">
-                            <tr>
-                              <th className="w-8 px-3 py-2">
-                                <input
-                                  type="checkbox"
-                                  aria-label="Select all saved particulars"
-                                  checked={
-                                    libraryItems.length > 0 &&
-                                    libraryItems.every((item) => selectedIds.has(item.id))
-                                  }
-                                  onChange={(event) => {
-                                    if (event.target.checked) {
-                                      setSelectedIds(new Set(libraryItems.map((item) => item.id)));
-                                    } else {
-                                      setSelectedIds(new Set());
-                                    }
-                                  }}
-                                />
-                              </th>
-                              <th className="px-2.5 py-2 font-medium">#</th>
-                              <th className="px-2.5 py-2 font-medium">Description</th>
-                              <th className="px-2.5 py-2 font-medium">SAC</th>
-                              <th className="px-2.5 py-2 font-medium">Tax</th>
-                              <th className="px-2.5 py-2 font-medium">Default</th>
-                              <th className="px-2.5 py-2 font-medium">Rates</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {!libraryQuery.isPending && libraryItems.length === 0 && (
-                              <tr>
-                                <td
-                                  colSpan={7}
-                                  className="px-3 py-5 text-center text-muted-foreground"
-                                >
-                                  No saved particulars yet.
-                                </td>
-                              </tr>
-                            )}
-                            {libraryItems.map((item, index) => {
-                              const checked = selectedIds.has(item.id);
-                              const toggle = (nextChecked: boolean) => {
-                                const next = new Set(selectedIds);
-                                if (nextChecked) {
-                                  next.add(item.id);
-                                } else {
-                                  next.delete(item.id);
-                                }
-                                setSelectedIds(next);
-                              };
-                              return (
-                                <tr
-                                  key={item.id}
-                                  onClick={() => toggle(!checked)}
-                                  className="cursor-pointer border-t border-border transition-colors hover:bg-muted/50"
-                                >
-                                  <td
-                                    className="px-3 py-2"
-                                    onClick={(event) => event.stopPropagation()}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      aria-label={`Select ${item.description}`}
-                                      checked={checked}
-                                      onChange={(event) => toggle(event.target.checked)}
-                                    />
-                                  </td>
-                                  <td className="px-2.5 py-2 text-muted-foreground">{index + 1}</td>
-                                  <td className="px-2.5 py-2 font-medium text-heading">
-                                    {item.description}
-                                  </td>
-                                  <td className="px-2.5 py-2">{item.sacCode || "-"}</td>
-                                  <td className="px-2.5 py-2">
-                                    {item.defaultTaxType.replace("_", " ")}
-                                  </td>
-                                  <td className="px-2.5 py-2">
-                                    {item.defaultAmount == null
-                                      ? "-"
-                                      : formatINR(item.defaultAmount)}
-                                  </td>
-                                  <td className="px-2.5 py-2">
-                                    {item.defaultTaxType === "TAXABLE"
-                                      ? `${bpsToPercent(item.defaultCgstRate)}% + ${bpsToPercent(item.defaultSgstRate)}% / ${bpsToPercent(item.defaultIgstRate)}%`
-                                      : "-"}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                {/* Section 2: Shipment & GST details */}
+                <section className="space-y-4 rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft font-data text-xs font-semibold text-primary-soft-foreground">
+                        02
+                      </span>
+                      <div>
+                        <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                          Shipment &amp; GST details
+                        </h2>
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                          Confirm GST details before entering amounts. Shipment row values are
+                          optional.
+                        </p>
                       </div>
                     </div>
-                  )}
-
-                  {/* Items list */}
-                  <div className="space-y-3">
-                    <div className="px-1 text-xs font-medium text-muted-foreground">Items</div>
-
-                    {particularsArray.fields.map((field, index) => (
-                      <ParticularItemRow
-                        key={field.fieldId}
-                        index={index}
-                        expanded={Boolean(expandedItems[index])}
-                        canMoveDown={index < particularsArray.fields.length - 1}
-                        canRemove={particularsArray.fields.length > 1}
-                        onToggleExpand={toggleExpandItem}
-                        onSaveToLibrary={saveRowToLibrary}
-                        onMoveRow={moveItemRow}
-                        onRequestDelete={requestDeleteParticular}
-                      />
-                    ))}
-
-                    <button
-                      type="button"
-                      onClick={addItemRow}
-                      className="inline-flex min-h-10 items-center gap-1.5 py-2 text-sm font-medium text-foreground underline underline-offset-4 hover:text-coral sm:min-h-0 sm:py-0 dark:hover:text-muted-foreground"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>Add Item</span>
-                    </button>
-                  </div>
-                </section>
-
-                <div className="border-t border-border" />
-
-                {/* Section 3: Shipment & GST details */}
-                <section className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-xl font-semibold tracking-tight text-heading">
-                      Shipment &amp; GST details
-                    </h2>
                     <Button
                       type="button"
                       variant="outline"
@@ -1392,7 +1439,7 @@ export function InvoiceForm(props: Props) {
                         })
                       }
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       Add shipment row
                     </Button>
                   </div>
@@ -1401,6 +1448,7 @@ export function InvoiceForm(props: Props) {
                     <Field name="recipientName" label="Recipient name on invoice" />
                     <Field name="recipientGstin" label="Recipient GSTIN" />
                     <Field name="shipper" label="Shipper" />
+                    <Field name="placeOfSupplyStateCode" label="Place of supply state code" placeholder="27" />
                     <div className="space-y-1.5">
                       <Label
                         htmlFor="gstType"
@@ -1410,7 +1458,7 @@ export function InvoiceForm(props: Props) {
                       </Label>
                       <select
                         id="gstType"
-                        className="flex h-12 w-full rounded-[12px] border border-input bg-card px-3 text-sm text-foreground focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+                        className="flex h-11 w-full rounded-[8px] border border-input bg-card px-3 text-sm text-foreground focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
                         {...register("gstType")}
                       >
                         <option value="INTRA_STATE">Intra-state (CGST + SGST)</option>
@@ -1427,7 +1475,7 @@ export function InvoiceForm(props: Props) {
                   {shipmentArray.fields.map((field, index) => (
                     <div
                       key={field.fieldId}
-                      className="grid gap-3 rounded-[14px] border border-border bg-panel p-4 sm:grid-cols-2"
+                      className="grid gap-3 rounded-[12px] border border-border bg-panel p-4 sm:grid-cols-2"
                     >
                       <Field name={`shipmentRows.${index}.beSbNo`} label="BE/SB no." />
                       <Field name={`shipmentRows.${index}.beSbDate`} label="BE/SB date" type="date" />
@@ -1493,15 +1541,347 @@ export function InvoiceForm(props: Props) {
                       </div>
                     </div>
                   ))}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-panel px-3 py-2.5">
+                    {detailsConfirmed ? (
+                      <p className="flex items-center gap-2 text-sm font-medium text-status-paid">
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                        Shipment &amp; GST details confirmed.
+                      </p>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Confirm shipment and GST details to enter amounts.
+                      </p>
+                    )}
+                    {!detailsConfirmed && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!detailsComplete}
+                        onClick={() => setDetailsConfirmed(true)}
+                      >
+                        Continue to particulars
+                      </Button>
+                    )}
+                  </div>
                 </section>
 
-                <div className="border-t border-border" />
+                {/* Section 3: Shared particulars and items */}
+                <section className="space-y-4 rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft font-data text-xs font-semibold text-primary-soft-foreground">
+                        03
+                      </span>
+                      <div>
+                        <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                          Particulars
+                        </h2>
+                        <p className="mt-0.5 text-sm text-muted-foreground">
+                          Add lines from shared particulars or recipient choices, then enter
+                          amounts for this invoice.
+                        </p>
+                      </div>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={addItemRow}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Add Item
+                    </Button>
+                  </div>
 
-                {/* Section 4: Payment & footer */}
-                <section className="space-y-4">
-                  <h2 className="text-xl font-semibold tracking-tight text-heading">
-                    Payment &amp; terms
-                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setLibraryMode((mode) => (mode === "shared" ? null : "shared"))
+                      }
+                    >
+                      Shared particulars
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setLibraryMode((mode) => (mode === "recipient" ? null : "recipient"))
+                      }
+                    >
+                      Saved particulars
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!recipientId}
+                      onClick={() => void addFromPrevious()}
+                    >
+                      Use previous
+                    </Button>
+                  </div>
+
+                  {!detailsConfirmed && (
+                    <p className="rounded-[8px] border border-border bg-status-partial-bg px-3 py-2 text-xs font-medium text-status-partial">
+                      Amounts are locked until you confirm Shipment &amp; GST details above.
+                    </p>
+                  )}
+
+                  {sharedOpen && (
+                    <div className="space-y-3 rounded-[12px] border border-border bg-panel p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Input
+                          className="h-10 max-w-xs"
+                          aria-label="Search shared particulars"
+                          placeholder="Search shared particulars or SAC"
+                          value={sharedSearch}
+                          onChange={(event) => setSharedSearch(event.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={addFromShared}
+                          disabled={sharedSelectedIds.size === 0 || !detailsConfirmed}
+                        >
+                          Add selected ({sharedSelectedIds.size})
+                        </Button>
+                      </div>
+                      {sharedQuery.isError && (
+                        <FieldError
+                          message={
+                            sharedQuery.error instanceof Error
+                              ? sharedQuery.error.message
+                              : "Loading shared particulars failed"
+                          }
+                        />
+                      )}
+                      <div className="overflow-x-auto rounded-[8px] border border-border bg-card">
+                        <table className="w-full text-xs">
+                          <thead className="bg-panel text-left text-muted-foreground">
+                            <tr>
+                              <th className="w-8 px-3 py-2">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Select all shared particulars"
+                                  checked={
+                                    sharedItems.length > 0 &&
+                                    sharedItems.every((item) => sharedSelectedIds.has(item.id))
+                                  }
+                                  onChange={(event) => {
+                                    if (event.target.checked) {
+                                      setSharedSelectedIds(new Set(sharedItems.map((item) => item.id)));
+                                    } else {
+                                      setSharedSelectedIds(new Set());
+                                    }
+                                  }}
+                                />
+                              </th>
+                              <th className="px-2.5 py-2 font-semibold">#</th>
+                              <th className="px-2.5 py-2 font-semibold">Description</th>
+                              <th className="px-2.5 py-2 font-semibold">SAC</th>
+                              <th className="px-2.5 py-2 font-semibold">Tax</th>
+                              <th className="px-2.5 py-2 font-semibold">Default rates</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {!sharedQuery.isPending && sharedItems.length === 0 && (
+                              <tr>
+                                <td colSpan={6} className="px-3 py-5 text-center text-muted-foreground">
+                                  No shared particulars yet. Add them in{" "}
+                                  <Link href="/particulars" className="font-medium text-primary underline">
+                                    Particulars
+                                  </Link>
+                                  .
+                                </td>
+                              </tr>
+                            )}
+                            {sharedItems.map((item, index) => {
+                              const checked = sharedSelectedIds.has(item.id);
+                              const toggle = (nextChecked: boolean) => {
+                                const next = new Set(sharedSelectedIds);
+                                if (nextChecked) next.add(item.id);
+                                else next.delete(item.id);
+                                setSharedSelectedIds(next);
+                              };
+                              return (
+                                <tr
+                                  key={item.id}
+                                  onClick={() => toggle(!checked)}
+                                  className="cursor-pointer border-t border-border transition-colors hover:bg-[var(--table-hover)]"
+                                >
+                                  <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Select ${item.description}`}
+                                      checked={checked}
+                                      onChange={(event) => toggle(event.target.checked)}
+                                    />
+                                  </td>
+                                  <td className="px-2.5 py-2 font-data text-muted-foreground">{index + 1}</td>
+                                  <td className="px-2.5 py-2 font-medium text-heading">
+                                    {item.description}
+                                  </td>
+                                  <td className="px-2.5 py-2 font-data">{item.sacCode || "—"}</td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultTaxType === "TAXABLE" ? "Taxable" : "Non-taxable"}
+                                  </td>
+                                  <td className="px-2.5 py-2 font-data">
+                                    {item.defaultTaxType === "TAXABLE"
+                                      ? `${bpsToPercent(item.defaultCgstRate)}% + ${bpsToPercent(item.defaultSgstRate)}% / ${bpsToPercent(item.defaultIgstRate)}%`
+                                      : "—"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {libraryOpen && (
+                    <div className="space-y-3 rounded-[12px] border border-border bg-panel p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Input
+                          className="h-10 max-w-xs"
+                          placeholder="Search description or SAC code"
+                          aria-label="Search saved particulars"
+                          value={librarySearch}
+                          onChange={(event) => setLibrarySearch(event.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={addFromLibrary}
+                          disabled={selectedIds.size === 0 || !detailsConfirmed}
+                        >
+                          Add selected ({selectedIds.size})
+                        </Button>
+                      </div>
+                      {!recipientId && (
+                        <p className="text-xs text-muted-foreground">
+                          Select a recipient to load recipient-specific choices.
+                        </p>
+                      )}
+                      <div className="overflow-x-auto rounded-[8px] border border-border bg-card">
+                        <table className="w-full text-xs">
+                          <thead className="bg-panel text-left text-muted-foreground">
+                            <tr>
+                              <th className="w-8 px-3 py-2">
+                                <input
+                                  type="checkbox"
+                                  aria-label="Select all saved particulars"
+                                  checked={
+                                    libraryItems.length > 0 &&
+                                    libraryItems.every((item) => selectedIds.has(item.id))
+                                  }
+                                  onChange={(event) => {
+                                    if (event.target.checked) {
+                                      setSelectedIds(new Set(libraryItems.map((item) => item.id)));
+                                    } else {
+                                      setSelectedIds(new Set());
+                                    }
+                                  }}
+                                />
+                              </th>
+                              <th className="px-2.5 py-2 font-medium">#</th>
+                              <th className="px-2.5 py-2 font-medium">Description</th>
+                              <th className="px-2.5 py-2 font-medium">SAC</th>
+                              <th className="px-2.5 py-2 font-medium">Tax</th>
+                              <th className="px-2.5 py-2 font-medium">Default</th>
+                              <th className="px-2.5 py-2 font-medium">Rates</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {!libraryQuery.isPending && libraryItems.length === 0 && (
+                              <tr>
+                                <td colSpan={7} className="px-3 py-5 text-center text-muted-foreground">
+                                  No saved particulars yet.
+                                </td>
+                              </tr>
+                            )}
+                            {libraryItems.map((item, index) => {
+                              const checked = selectedIds.has(item.id);
+                              const toggle = (nextChecked: boolean) => {
+                                const next = new Set(selectedIds);
+                                if (nextChecked) next.add(item.id);
+                                else next.delete(item.id);
+                                setSelectedIds(next);
+                              };
+                              return (
+                                <tr
+                                  key={item.id}
+                                  onClick={() => toggle(!checked)}
+                                  className="cursor-pointer border-t border-border transition-colors hover:bg-muted/50"
+                                >
+                                  <td className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
+                                    <input
+                                      type="checkbox"
+                                      aria-label={`Select ${item.description}`}
+                                      checked={checked}
+                                      onChange={(event) => toggle(event.target.checked)}
+                                    />
+                                  </td>
+                                  <td className="px-2.5 py-2 text-muted-foreground">{index + 1}</td>
+                                  <td className="px-2.5 py-2 font-medium text-heading">
+                                    {item.description}
+                                  </td>
+                                  <td className="px-2.5 py-2">{item.sacCode || "-"}</td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultTaxType.replace("_", " ")}
+                                  </td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultAmount == null
+                                      ? "-"
+                                      : formatINR(item.defaultAmount)}
+                                  </td>
+                                  <td className="px-2.5 py-2">
+                                    {item.defaultTaxType === "TAXABLE"
+                                      ? `${bpsToPercent(item.defaultCgstRate)}% + ${bpsToPercent(item.defaultSgstRate)}% / ${bpsToPercent(item.defaultIgstRate)}%`
+                                      : "-"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-3">
+                    {particularsArray.fields.map((field, index) => (
+                      <ParticularItemRow
+                        key={field.fieldId}
+                        index={index}
+                        expanded={Boolean(expandedItems[index])}
+                        canMoveDown={index < particularsArray.fields.length - 1}
+                        canRemove={particularsArray.fields.length > 1}
+                        amountsUnlocked={detailsConfirmed}
+                        onToggleExpand={toggleExpandItem}
+                        onSaveToLibrary={saveRowToLibrary}
+                        onMoveRow={moveItemRow}
+                        onRequestDelete={requestDeleteParticular}
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                {/* Section 4: Optional advance */}
+                <section className="space-y-4 rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft font-data text-xs font-semibold text-primary-soft-foreground">
+                      04
+                    </span>
+                    <div>
+                      <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                        Advance payment
+                      </h2>
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        Optional. Record any advance already paid to show the balance due.
+                      </p>
+                    </div>
+                  </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field
@@ -1512,17 +1892,71 @@ export function InvoiceForm(props: Props) {
                     />
                     <InvoiceTotalsSummary control={control} />
                   </div>
+                </section>
+
+                {/* Section 5: Jurisdiction and terms */}
+                <section className="space-y-4 rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft font-data text-xs font-semibold text-primary-soft-foreground">
+                      05
+                    </span>
+                    <div>
+                      <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                        Jurisdiction &amp; terms
+                      </h2>
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        The jurisdiction sentence is fixed from Company settings. Add any extra
+                        terms below.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-[8px] border border-border bg-panel px-3 py-2.5">
+                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                      Jurisdiction sentence
+                    </p>
+                    {missingHighCourtCity ? (
+                      <p className="mt-1 text-sm font-medium text-status-unpaid">
+                        Add High Court city in{" "}
+                        <Link href="/settings/company" className="underline">
+                          Company settings
+                        </Link>{" "}
+                        to set the jurisdiction sentence.
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-sm font-medium text-heading">
+                        {jurisdictionSentence(props.issuerProfile?.highCourtCity)}
+                      </p>
+                    )}
+                  </div>
 
                   <div className="space-y-1.5">
                     <Label htmlFor="terms" className="text-xs font-medium text-muted-foreground">
-                      Terms
+                      Additional terms
                     </Label>
                     <textarea
                       id="terms"
                       rows={3}
-                      className="flex w-full rounded-[12px] border border-input bg-card px-4 py-3 text-sm text-foreground transition-all duration-150 placeholder:text-placeholder focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+                      className="flex w-full rounded-[8px] border border-input bg-card px-3.5 py-3 text-sm text-foreground transition-all duration-150 placeholder:text-placeholder focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
                       {...register("terms")}
                     />
+                  </div>
+                </section>
+
+                {/* Section 6: Signature */}
+                <section className="space-y-4 rounded-[12px] border border-border bg-card p-5 shadow-soft sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-primary-soft font-data text-xs font-semibold text-primary-soft-foreground">
+                      06
+                    </span>
+                    <div>
+                      <h2 className="font-display text-[22px] font-bold leading-[28px] text-heading">
+                        Signature
+                      </h2>
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        Optional authorised signature on print and PDF.
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between gap-4">
@@ -1542,24 +1976,26 @@ export function InvoiceForm(props: Props) {
                     <FieldError message="Check the highlighted fields" className="text-sm" />
                   )}
                 </section>
-              </Card>
+              </div>
             </fieldset>
           </form>
 
-          {/* Right card: Live Preview */}
           {previewOpen && props.issuerProfile && (
-            <InvoicePreviewPane
-              control={control}
-              defaultValues={defaults}
-              activeInvoiceId={activeInvoiceId}
-              selectedRecipient={selectedRecipient}
-              issuerStateCode={props.issuerStateCode}
-              issuerProfile={props.issuerProfile}
-              defaultTerms={props.defaultTerms}
-              initialInvoice={props.initialInvoice}
-              isSaving={saveMutation.isPending || reviewing || !!review}
-              onPrintClick={() => void openPrintView()}
-            />
+            <div className="xl:sticky xl:top-[7.5rem]">
+              <InvoicePreviewPane
+                control={control}
+                defaultValues={defaults}
+                activeInvoiceId={activeInvoiceId}
+                selectedRecipient={selectedRecipient}
+                issuerStateCode={props.issuerStateCode}
+                issuerProfile={props.issuerProfile}
+                defaultTerms={props.defaultTerms}
+                initialInvoice={props.initialInvoice}
+                isSaving={saveMutation.isPending || reviewing || !!review}
+                disabledReason={printDisabledReason}
+                onOpenFullPreview={() => void openPrintView()}
+              />
+            </div>
           )}
         </div>
       </div>
@@ -1572,7 +2008,7 @@ export function InvoiceForm(props: Props) {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-coral-fill text-coral-fill-foreground">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-status-unpaid-bg text-status-unpaid">
                 <AlertCircle className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
@@ -1609,15 +2045,35 @@ export function InvoiceForm(props: Props) {
       )}
 
       {review && (
-        <LazyDialog open onOpenChange={(open) => { if (!open && !finalizing) setReview(null); }} className="max-w-4xl space-y-3">
-          <h2 className="pr-10 text-xl font-semibold text-heading">Review invoice</h2>
-          <p className="text-sm text-muted-foreground">Check the saved invoice. Finalizing locks the details for printing and payment.</p>
-          <div tabIndex={0} aria-label="Saved invoice preview" className="max-h-[55vh] overflow-auto rounded-md border border-border">
+        <LazyDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !finalizing) setReview(null);
+          }}
+          className="max-w-4xl space-y-3"
+        >
+          <h2 className="pr-10 font-display text-[22px] font-bold leading-[28px] text-heading">
+            Review invoice
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Check the saved invoice. Finalizing locks the details for printing and payment.
+          </p>
+          <div
+            tabIndex={0}
+            aria-label="Saved invoice preview"
+            className="max-h-[55vh] overflow-auto rounded-[8px] border border-border"
+          >
             <InvoiceDocument model={review.model} preview />
           </div>
-          {reviewError && <p role="alert" className="text-sm text-destructive">{reviewError}</p>}
+          {reviewError && (
+            <p role="alert" className="text-sm text-destructive">
+              {reviewError}
+            </p>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" disabled={finalizing} onClick={() => setReview(null)}>Back to editing</Button>
+            <Button type="button" variant="outline" disabled={finalizing} onClick={() => setReview(null)}>
+              Back to editing
+            </Button>
             <Button type="button" disabled={finalizing} onClick={() => void confirmFinalization()}>
               {finalizing ? "Finalizing…" : "Finalize invoice"}
             </Button>

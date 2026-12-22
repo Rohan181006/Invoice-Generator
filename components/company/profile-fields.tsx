@@ -132,9 +132,24 @@ export function AddressFields() {
 }
 
 export function TaxFields() {
+  const { watch } = useFormContext<CompanyProfileValues>();
+  const highCourtCity = (watch("highCourtCity") ?? "").trim();
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <TextField name="gstin" label="GSTIN" placeholder="27AAPFU0939F1ZV" />
+      <TextField
+        name="highCourtCity"
+        label="High Court city"
+        placeholder="e.g. Mumbai"
+      />
+      <div className="rounded-[8px] border border-border bg-panel px-3 py-2 text-xs text-muted-foreground sm:col-span-2">
+        Jurisdiction line:{" "}
+        <span className="font-medium text-heading">
+          {highCourtCity
+            ? `Any Disputes are subjected for ${highCourtCity} jurisdiction`
+            : "Enter the High Court city in your state."}
+        </span>
+      </div>
     </div>
   );
 }

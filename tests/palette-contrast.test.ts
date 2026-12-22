@@ -4,17 +4,6 @@ function hexToRgb(hex: string): [number, number, number] {
   return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 }
 
-function mix(a: string, b: string, pctA: number): [number, number, number] {
-  const ra = hexToRgb(a);
-  const rb = hexToRgb(b);
-  const w = pctA / 100;
-  return [0, 1, 2].map((i) => Math.round((ra[i] ?? 0) * w + (rb[i] ?? 0) * (1 - w))) as [
-    number,
-    number,
-    number,
-  ];
-}
-
 function luminance(rgb: [number, number, number]): number {
   const c = rgb.map((v) => {
     const s = v / 255;
@@ -29,77 +18,114 @@ function contrastRatio(c1: [number, number, number], c2: [number, number, number
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-const CANDLE = "#EFE9D7";
-const CORAL = "#7D2826";
-const LEAF = "#898861";
-const JUNIPER = "#343723";
-const WHITE = "#FFFFFF";
-const BLACK = "#000000";
+const LIGHT = {
+  canvas: "#F7F5F7",
+  soft: "#F1EDF2",
+  base: "#FFFFFF",
+  text: "#251F32",
+  secondary: "#625A6B",
+  action: "#8E0D3C",
+  actionHover: "#71102F",
+  onAction: "#FFFFFF",
+  actionSubtle: "#F5E4EA",
+  rail: "#1D1842",
+  railText: "#EBE4EF",
+  selected: "#FDA1A2",
+  selectedText: "#1D1842",
+  border: "#796B80",
+  success: "#14614A",
+  successBg: "#E6F4ED",
+  warning: "#7D461F",
+  warningBg: "#FFF0DD",
+  error: "#582633",
+  errorBg: "#FCEBEA",
+  info: "#654870",
+  infoBg: "#F0EAF3",
+} as const;
 
-describe("4-color palette WCAG AA contrast", () => {
-  it("meets >= 4.5:1 for all text/background pairs in light mode", () => {
-    const lightCard = mix(CANDLE, WHITE, 50);
-    const lightPanel = mix(CANDLE, LEAF, 90);
-    const lightPrimarySoft = mix(LEAF, CANDLE, 25);
-    const lightMuted = mix(JUNIPER, CANDLE, 75);
-    const lightHover = mix(CORAL, JUNIPER, 85);
-    const lightPromoTo = mix(JUNIPER, LEAF, 65);
+const DARK = {
+  canvas: "#18151F",
+  base: "#241F2B",
+  soft: "#302936",
+  text: "#F4EFF3",
+  secondary: "#C6BBC9",
+  action: "#FDA1A2",
+  actionHover: "#FFBAC0",
+  onAction: "#1D1842",
+  rail: "#1D1842",
+  railText: "#DDD1E5",
+  selected: "#49263D",
+  selectedText: "#FDA1A2",
+  border: "#A397A9",
+  success: "#A4E6C8",
+  successBg: "#1A4039",
+  warning: "#FFCE9B",
+  warningBg: "#4A342E",
+  error: "#FFC4C1",
+  errorBg: "#3F252C",
+  info: "#DFCDE9",
+  infoBg: "#382D42",
+} as const;
 
-    const textPairs: Array<[string, [number, number, number], [number, number, number]]> = [
-      ["Juniper on Candle bg", hexToRgb(JUNIPER), hexToRgb(CANDLE)],
-      ["Juniper on Card", hexToRgb(JUNIPER), lightCard],
-      ["Juniper on Panel", hexToRgb(JUNIPER), lightPanel],
-      ["Juniper on Primary Soft", hexToRgb(JUNIPER), lightPrimarySoft],
-      ["Muted on Card", lightMuted, lightCard],
-      ["Muted on Candle bg", lightMuted, hexToRgb(CANDLE)],
-      ["Muted on Panel", lightMuted, lightPanel],
-      ["Candle on Coral primary", hexToRgb(CANDLE), hexToRgb(CORAL)],
-      ["Candle on Coral hover", hexToRgb(CANDLE), lightHover],
-      ["Candle on Juniper promo", hexToRgb(CANDLE), hexToRgb(JUNIPER)],
-      ["Candle on Promo-to", hexToRgb(CANDLE), lightPromoTo],
-      ["Coral on Card", hexToRgb(CORAL), lightCard],
-      ["Coral on Candle", hexToRgb(CORAL), hexToRgb(CANDLE)],
+describe("Option C palette WCAG AA contrast", () => {
+  it("meets >= 4.5:1 for text/background pairs in light mode", () => {
+    const pairs: Array<[string, string, string]> = [
+      ["Primary text on canvas", LIGHT.text, LIGHT.canvas],
+      ["Primary text on base", LIGHT.text, LIGHT.base],
+      ["Secondary text on canvas", LIGHT.secondary, LIGHT.canvas],
+      ["Secondary text on base", LIGHT.secondary, LIGHT.base],
+      ["Secondary text on soft", LIGHT.secondary, LIGHT.soft],
+      ["On-action on action", LIGHT.onAction, LIGHT.action],
+      ["On-action on action hover", LIGHT.onAction, LIGHT.actionHover],
+      ["Primary text on action-subtle", LIGHT.text, LIGHT.actionSubtle],
+      ["Rail text on rail", LIGHT.railText, LIGHT.rail],
+      ["Selected text on selected nav", LIGHT.selectedText, LIGHT.selected],
+      ["Success on success bg", LIGHT.success, LIGHT.successBg],
+      ["Warning on warning bg", LIGHT.warning, LIGHT.warningBg],
+      ["Error on error bg", LIGHT.error, LIGHT.errorBg],
+      ["Info on info bg", LIGHT.info, LIGHT.infoBg],
     ];
 
-    for (const [label, fg, bg] of textPairs) {
-      expect(contrastRatio(fg, bg), label).toBeGreaterThanOrEqual(4.5);
+    for (const [label, fg, bg] of pairs) {
+      expect(contrastRatio(hexToRgb(fg), hexToRgb(bg)), label).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it("meets >= 4.5:1 for all text/background pairs in dark mode", () => {
-    const darkBg = mix(JUNIPER, BLACK, 72);
-    const darkPanel = mix(JUNIPER, BLACK, 85);
-    const darkSidebar = mix(JUNIPER, BLACK, 80);
-    const darkCard = hexToRgb(JUNIPER);
-    const darkPrimarySoft = mix(LEAF, JUNIPER, 30);
-    const darkMuted = mix(CANDLE, JUNIPER, 75);
-    const darkPrimaryHover = mix(CANDLE, LEAF, 88);
-
-    const textPairs: Array<[string, [number, number, number], [number, number, number]]> = [
-      ["Candle on Dark bg", hexToRgb(CANDLE), darkBg],
-      ["Candle on Juniper card", hexToRgb(CANDLE), darkCard],
-      ["Candle on Dark panel", hexToRgb(CANDLE), darkPanel],
-      ["Candle on Dark sidebar", hexToRgb(CANDLE), darkSidebar],
-      ["Candle on Dark primary-soft", hexToRgb(CANDLE), darkPrimarySoft],
-      ["Dark muted on Juniper card", darkMuted, darkCard],
-      ["Dark muted on Dark bg", darkMuted, darkBg],
-      ["Dark muted on Dark sidebar", darkMuted, darkSidebar],
-      ["Juniper on Candle primary", hexToRgb(JUNIPER), hexToRgb(CANDLE)],
-      ["Juniper on Candle hover", hexToRgb(JUNIPER), darkPrimaryHover],
-      ["Candle on Coral fill", hexToRgb(CANDLE), hexToRgb(CORAL)],
+  it("meets >= 4.5:1 for text/background pairs in dark mode", () => {
+    const pairs: Array<[string, string, string]> = [
+      ["Primary text on canvas", DARK.text, DARK.canvas],
+      ["Primary text on base", DARK.text, DARK.base],
+      ["Secondary text on canvas", DARK.secondary, DARK.canvas],
+      ["Secondary text on base", DARK.secondary, DARK.base],
+      ["Secondary text on soft", DARK.secondary, DARK.soft],
+      ["On-action on action", DARK.onAction, DARK.action],
+      ["On-action on action hover", DARK.onAction, DARK.actionHover],
+      ["Rail text on rail", DARK.railText, DARK.rail],
+      ["Selected text on selected nav", DARK.selectedText, DARK.selected],
+      ["Success on success bg", DARK.success, DARK.successBg],
+      ["Warning on warning bg", DARK.warning, DARK.warningBg],
+      ["Error on error bg", DARK.error, DARK.errorBg],
+      ["Info on info bg", DARK.info, DARK.infoBg],
     ];
 
-    for (const [label, fg, bg] of textPairs) {
-      expect(contrastRatio(fg, bg), label).toBeGreaterThanOrEqual(4.5);
+    for (const [label, fg, bg] of pairs) {
+      expect(contrastRatio(hexToRgb(fg), hexToRgb(bg)), label).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   it("meets >= 3:1 for input borders and UI controls in both modes", () => {
-    const lightCard = mix(CANDLE, WHITE, 50);
-    const darkBg = mix(JUNIPER, BLACK, 72);
-    expect(contrastRatio(hexToRgb(LEAF), lightCard)).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(hexToRgb(LEAF), hexToRgb(CANDLE))).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(hexToRgb(LEAF), hexToRgb(JUNIPER))).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(hexToRgb(LEAF), darkBg)).toBeGreaterThanOrEqual(3);
+    const lightPairs: Array<[string, string, string]> = [
+      ["Light interaction border on base", LIGHT.border, LIGHT.base],
+      ["Light interaction border on canvas", LIGHT.border, LIGHT.canvas],
+    ];
+    const darkPairs: Array<[string, string, string]> = [
+      ["Dark interaction border on base", DARK.border, DARK.base],
+      ["Dark interaction border on canvas", DARK.border, DARK.canvas],
+      ["Dark interaction border on soft", DARK.border, DARK.soft],
+    ];
+
+    for (const [label, fg, bg] of [...lightPairs, ...darkPairs]) {
+      expect(contrastRatio(hexToRgb(fg), hexToRgb(bg)), label).toBeGreaterThanOrEqual(3);
+    }
   });
 });

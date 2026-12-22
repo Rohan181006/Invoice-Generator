@@ -7,6 +7,7 @@ import type { InvoiceSummary } from "@/lib/invoices/serialize";
 import { scopedAggregate, scopedCount } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { InvoiceModel, type IInvoice } from "@/models/invoice.model";
+import { WorkspaceParticularModel } from "@/models/particular.model";
 import { RecipientModel } from "@/models/recipient.model";
 import { getTenantShellInfo } from "./company.service";
 
@@ -28,8 +29,12 @@ type DashboardFacetResult = {
 export type DashboardSummary = {
   companyName: string;
   onboardingCompleted: boolean;
+  role: string;
   invoiceCount: number;
   recipientCount: number;
+  workspaceParticularCount: number;
+  highCourtCity: string;
+  invoiceNumberSetupPending: boolean;
   recentInvoices: InvoiceSummary[];
 };
 
@@ -43,7 +48,7 @@ export const getDashboardSummary = cache(
       DASHBOARD_CACHE_TTL_SECONDS,
       async () => {
         await connectToDatabase();
-        const [shell, aggregateRows, recipientCount] = await Promise.all([
+        const [shell, aggregateRows, recipientCount, workspaceParticularCount] = await Promise.all([
           getTenantShellInfo(ctx),
           scopedAggregate<IInvoice, DashboardFacetResult>(InvoiceModel, ctx, [
             { $match: { isDeleted: false } },
@@ -72,6 +77,7 @@ export const getDashboardSummary = cache(
             },
           ]),
           scopedCount(RecipientModel, ctx, { archivedAt: { $exists: false } }),
+          scopedCount(WorkspaceParticularModel, ctx, {}),
         ]);
 
         const facet = aggregateRows[0];
@@ -92,8 +98,12 @@ export const getDashboardSummary = cache(
         return {
           companyName: shell.companyName,
           onboardingCompleted: shell.onboardingCompleted,
+          role: ctx.role,
           invoiceCount,
           recipientCount,
+          workspaceParticularCount,
+          highCourtCity: shell.highCourtCity,
+          invoiceNumberSetupPending: shell.invoiceNumberSetupPending,
           recentInvoices,
         };
       },

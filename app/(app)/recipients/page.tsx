@@ -15,10 +15,14 @@ async function RecipientsContent() {
 export default function RecipientsPage() {
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Recipients</h1>
-          <p className="text-sm text-muted-foreground">Customers and their saved particulars.</p>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">
+            Recipients
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Customers, their particulars and invoice statements.
+          </p>
         </div>
         <Button asChild>
           <Link href="/recipients/new">New recipient</Link>

@@ -17,7 +17,7 @@ export default function CompanySettingsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Company settings</h1>
+          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Company settings</h1>
           <p className="text-sm text-muted-foreground">
             Manage the profile, bank accounts and branding used on invoices.
           </p>
@@ -26,13 +26,13 @@ export default function CompanySettingsPage() {
           <Link
             href="/settings/company"
             aria-current="page"
-            className="inline-flex min-h-10 items-center rounded-full bg-primary-soft px-4 py-2 text-sm font-semibold text-primary-soft-foreground"
+            className="inline-flex min-h-11 items-center rounded-[8px] bg-primary-soft px-4 py-2 text-sm font-semibold text-primary-soft-foreground"
           >
             Company
           </Link>
           <Link
             href="/settings/privacy"
-            className="inline-flex min-h-10 items-center rounded-full border border-border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-heading"
+            className="inline-flex min-h-11 items-center rounded-[8px] border border-border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-heading"
           >
             Privacy &amp; Data
           </Link>

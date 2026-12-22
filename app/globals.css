@@ -4,146 +4,186 @@
 
 @layer base {
   :root {
-    /* Core 4-color brand palette (the only base colors allowed). */
-    --candle: #EFE9D7;
-    --coral: #7D2826;
-    --leaf: #898861;
-    --juniper: #343723;
+    /* Option C light tokens */
+    --canvas: #f7f5f7;
+    --soft: #f1edf2;
+    --base: #ffffff;
+    --subtle: #faf8fa;
+    --border: #ded7e2;
+    --strong: #87798d;
+    --interaction-border: #796b80;
+    --text-primary: #251f32;
+    --text-secondary: #625a6b;
+    --rail: #1d1842;
+    --rail-text: #ebe4ef;
+    --selected: #fda1a2;
+    --selected-foreground: #1d1842;
+    --selected-text: #1d1842;
+    --selected-border: #9f7591;
+    --brand-mark: #fda1a2;
+    --brand-mark-foreground: #1d1842;
 
-    /* Light theme tokens — derived strictly from the 4 base colors via color-mix(). */
-    --background: var(--candle);
-    --panel: color-mix(in srgb, var(--candle) 90%, var(--leaf));
-    --canvas: color-mix(in srgb, var(--leaf) 35%, var(--candle));
-    --foreground: var(--juniper);
-    --heading: var(--juniper);
-    --card: color-mix(in srgb, var(--candle) 50%, white);
-    --card-foreground: var(--juniper);
-    --primary: var(--coral);
-    --primary-hover: color-mix(in srgb, var(--coral) 85%, var(--juniper));
-    --primary-foreground: var(--candle);
-    --primary-soft: color-mix(in srgb, var(--leaf) 25%, var(--candle));
-    --primary-soft-foreground: var(--juniper);
-    --promo-from: var(--juniper);
-    --promo-to: color-mix(in srgb, var(--juniper) 65%, var(--leaf));
-    --promo-foreground: var(--candle);
-    --secondary: var(--panel);
-    --secondary-foreground: var(--juniper);
-    --muted: var(--panel);
-    --muted-foreground: color-mix(in srgb, var(--juniper) 75%, var(--candle));
-    --placeholder: color-mix(in srgb, var(--juniper) 75%, var(--candle));
-    --accent: var(--primary-soft);
-    --accent-foreground: var(--juniper);
-    --destructive: var(--coral);
-    --destructive-foreground: var(--candle);
-    --border: color-mix(in srgb, var(--leaf) 45%, var(--candle));
-    --input: var(--leaf);
-    --ring: var(--coral);
-    --ring-glow: color-mix(in srgb, var(--coral) 20%, transparent);
-    --shadow-color: var(--juniper);
-    --radius: 1.125rem; /* 18px */
+    --background: var(--canvas);
+    --foreground: var(--text-primary);
+    --heading: var(--text-primary);
+    --panel: var(--soft);
+    --card: var(--base);
+    --card-foreground: var(--text-primary);
+    --subtle-surface: var(--subtle);
+    --primary: #8e0d3c;
+    --primary-hover: #71102f;
+    --primary-foreground: #ffffff;
+    --primary-soft: #f5e4ea;
+    --primary-soft-foreground: #251f32;
+    --promo-from: #1d1842;
+    --promo-to: #8e0d3c;
+    --promo-foreground: #ffffff;
+    --secondary: var(--soft);
+    --secondary-foreground: var(--text-primary);
+    --muted: var(--soft);
+    --muted-foreground: var(--text-secondary);
+    --placeholder: #796b80;
+    --accent: var(--soft);
+    --accent-foreground: var(--text-primary);
+    --receipt: var(--soft);
+    --receipt-foreground: var(--text-primary);
+    --destructive: #582633;
+    --destructive-foreground: #ffffff;
+    --error-accent: #ef3b33;
+    --input: var(--interaction-border);
+    --ring: #a82b56;
+    --ring-glow: color-mix(in srgb, #a82b56 22%, transparent);
+    --shadow-color: #251f32;
+    --radius: 12px;
 
-    /* Component-specific palette derivations */
-    --coral-fill: var(--coral);
-    --coral-fill-foreground: var(--candle);
-    --sidebar: var(--card);
-    --sidebar-foreground: var(--juniper);
-    --sidebar-muted: var(--muted-foreground);
-    --sidebar-border: var(--border);
-    --sidebar-active-bg: var(--candle);
-    --sidebar-active-border: color-mix(in srgb, var(--leaf) 55%, var(--candle));
-    --switch-off: color-mix(in srgb, var(--leaf) 40%, var(--candle));
-    --strength-track: color-mix(in srgb, var(--leaf) 35%, var(--candle));
-    --table-hover: color-mix(in srgb, var(--primary-soft) 40%, transparent);
-    --spotlight-glow: color-mix(in srgb, var(--leaf) 15%, transparent);
+    /* Compatibility aliases for existing utility usage */
+    --candle: #ffffff;
+    --coral: #8e0d3c;
+    --leaf: #87798d;
+    --juniper: #251f32;
+    --coral-fill: #8e0d3c;
+    --coral-fill-foreground: #ffffff;
 
-    /* Status badges (4-color derivations >= 4.5:1) */
-    --status-paid: var(--juniper);
-    --status-paid-bg: var(--primary-soft);
-    --status-partial: var(--juniper);
-    --status-partial-bg: color-mix(in srgb, var(--leaf) 35%, var(--candle));
-    --status-unpaid: var(--candle);
-    --status-unpaid-bg: var(--coral);
-    --status-draft: var(--muted-foreground);
-    --status-draft-bg: var(--panel);
-    --status-final: var(--juniper);
-    --status-final-bg: var(--primary-soft);
-    --status-cancelled: var(--muted-foreground);
-    --status-cancelled-bg: var(--panel);
+    --sidebar: var(--rail);
+    --sidebar-foreground: var(--rail-text);
+    --sidebar-muted: #cfc4d8;
+    --sidebar-border: color-mix(in srgb, #ebe4ef 14%, transparent);
+    --sidebar-active-bg: var(--selected);
+    --sidebar-active-border: var(--selected-border);
+    --sidebar-active-foreground: var(--selected-foreground);
+    --switch-off: #87798d;
+    --strength-track: #f1edf2;
+    --table-hover: #f7f2f7;
+    --spotlight-glow: color-mix(in srgb, #fda1a2 16%, transparent);
+
+    /* Status badges */
+    --status-paid: #14614a;
+    --status-paid-bg: #e6f4ed;
+    --status-partial: #7d461f;
+    --status-partial-bg: #fff0dd;
+    --status-unpaid: #582633;
+    --status-unpaid-bg: #fcebea;
+    --status-draft: #654870;
+    --status-draft-bg: #f0eaf3;
+    --status-final: #14614a;
+    --status-final-bg: #e6f4ed;
+    --status-cancelled: #625a6b;
+    --status-cancelled-bg: #f1edf2;
 
     /* Print surface & modal scrim */
     --print-surface: #ffffff;
-    --scrim: color-mix(in srgb, var(--juniper) 60%, transparent);
+    --scrim: color-mix(in srgb, #1d1842 60%, transparent);
 
     /* Auth layout tokens */
-    --auth-right-bg: var(--background);
-    --auth-card-bg: var(--card);
+    --auth-right-bg: var(--canvas);
+    --auth-card-bg: var(--base);
     --auth-card-border: var(--border);
-    --auth-input-bg: var(--card);
+    --auth-input-bg: var(--base);
   }
 
   .dark {
-    --background: color-mix(in srgb, var(--juniper) 72%, black);
-    --panel: color-mix(in srgb, var(--juniper) 85%, black);
-    --canvas: color-mix(in srgb, var(--juniper) 60%, black);
-    --foreground: var(--candle);
-    --heading: var(--candle);
-    --card: var(--juniper);
-    --card-foreground: var(--candle);
-    --primary: var(--candle);
-    --primary-hover: color-mix(in srgb, var(--candle) 88%, var(--leaf));
-    --primary-foreground: var(--juniper);
-    --primary-soft: color-mix(in srgb, var(--leaf) 30%, var(--juniper));
-    --primary-soft-foreground: var(--candle);
-    --promo-from: var(--juniper);
-    --promo-to: color-mix(in srgb, var(--juniper) 65%, var(--leaf));
-    --promo-foreground: var(--candle);
-    --secondary: var(--panel);
-    --secondary-foreground: var(--candle);
-    --muted: var(--panel);
-    --muted-foreground: color-mix(in srgb, var(--candle) 75%, var(--juniper));
-    --placeholder: color-mix(in srgb, var(--candle) 75%, var(--juniper));
-    --accent: var(--primary-soft);
-    --accent-foreground: var(--candle);
-    /* Coral is never used as text/icon on Juniper in dark mode; error text uses Candle + alert icon */
-    --destructive: var(--candle);
-    --destructive-foreground: var(--juniper);
-    --border: color-mix(in srgb, var(--leaf) 35%, var(--juniper));
-    --input: var(--leaf);
-    --ring: var(--candle);
-    --ring-glow: color-mix(in srgb, var(--candle) 22%, transparent);
-    --shadow-color: black;
+    --background: #18151f;
+    --foreground: #f4eff3;
+    --heading: #f4eff3;
+    --panel: #302936;
+    --card: #241f2b;
+    --card-foreground: #f4eff3;
+    --subtle-surface: #2c2533;
+    --border: #4c4052;
+    --strong: #a397a9;
+    --interaction-border: #a397a9;
+    --text-primary: #f4eff3;
+    --text-secondary: #c6bbc9;
+    --primary: #fda1a2;
+    --primary-hover: #ffbac0;
+    --primary-foreground: #1d1842;
+    --primary-soft: #47303f;
+    --primary-soft-foreground: #f4eff3;
+    --promo-from: #1d1842;
+    --promo-to: #49263d;
+    --promo-foreground: #f4eff3;
+    --secondary: #302936;
+    --secondary-foreground: #f4eff3;
+    --muted: #302936;
+    --muted-foreground: #c6bbc9;
+    --placeholder: #a397a9;
+    --accent: #332b39;
+    --accent-foreground: #f4eff3;
+    --receipt: #332b39;
+    --receipt-foreground: #f4eff3;
+    --destructive: #ffc4c1;
+    --destructive-foreground: #1d1842;
+    --error-accent: #ef3b33;
+    --input: #a397a9;
+    --ring: #fda1a2;
+    --ring-glow: color-mix(in srgb, #fda1a2 24%, transparent);
+    --shadow-color: #000000;
 
-    --coral-fill: var(--coral);
-    --coral-fill-foreground: var(--candle);
-    --sidebar: color-mix(in srgb, var(--juniper) 80%, black);
-    --sidebar-foreground: var(--candle);
-    --sidebar-muted: var(--muted-foreground);
-    --sidebar-border: var(--border);
-    --sidebar-active-bg: var(--candle);
-    --sidebar-active-border: color-mix(in srgb, var(--leaf) 55%, var(--candle));
-    --switch-off: color-mix(in srgb, var(--leaf) 30%, var(--juniper));
-    --strength-track: color-mix(in srgb, var(--leaf) 30%, var(--juniper));
-    --table-hover: color-mix(in srgb, var(--primary-soft) 40%, transparent);
-    --spotlight-glow: color-mix(in srgb, var(--leaf) 15%, transparent);
+    --candle: #f4eff3;
+    --coral: #fda1a2;
+    --leaf: #a397a9;
+    --juniper: #1d1842;
+    --coral-fill: #fda1a2;
+    --coral-fill-foreground: #1d1842;
 
-    --status-paid: var(--candle);
-    --status-paid-bg: var(--primary-soft);
-    --status-partial: var(--candle);
-    --status-partial-bg: color-mix(in srgb, var(--leaf) 35%, var(--juniper));
-    --status-unpaid: var(--candle);
-    --status-unpaid-bg: var(--coral);
-    --status-draft: var(--muted-foreground);
-    --status-draft-bg: var(--panel);
-    --status-final: var(--candle);
-    --status-final-bg: var(--primary-soft);
-    --status-cancelled: var(--muted-foreground);
-    --status-cancelled-bg: var(--panel);
+    --rail: #1d1842;
+    --rail-text: #ddd1e5;
+    --selected: #49263d;
+    --selected-foreground: #f4eff3;
+    --selected-text: #fda1a2;
+    --selected-border: #9f7591;
+    --brand-mark: #fda1a2;
+    --brand-mark-foreground: #1d1842;
+    --sidebar: var(--rail);
+    --sidebar-foreground: #ddd1e5;
+    --sidebar-muted: #b8abc4;
+    --sidebar-border: color-mix(in srgb, #ddd1e5 14%, transparent);
+    --sidebar-active-bg: var(--selected);
+    --sidebar-active-border: var(--selected-border);
+    --sidebar-active-foreground: var(--selected-foreground);
+    --switch-off: #4c4052;
+    --strength-track: #302936;
+    --table-hover: #2c2533;
+    --spotlight-glow: color-mix(in srgb, #fda1a2 12%, transparent);
 
-    --scrim: color-mix(in srgb, var(--juniper) 60%, transparent);
-    --auth-right-bg: color-mix(in srgb, var(--juniper) 72%, black);
-    --auth-card-bg: var(--juniper);
-    --auth-card-border: var(--border);
-    --auth-input-bg: var(--juniper);
+    --status-paid: #a4e6c8;
+    --status-paid-bg: #1a4039;
+    --status-partial: #ffce9b;
+    --status-partial-bg: #4a342e;
+    --status-unpaid: #ffc4c1;
+    --status-unpaid-bg: #3f252c;
+    --status-draft: #dfcde9;
+    --status-draft-bg: #382d42;
+    --status-final: #a4e6c8;
+    --status-final-bg: #1a4039;
+    --status-cancelled: #c6bbc9;
+    --status-cancelled-bg: #302936;
+
+    --scrim: color-mix(in srgb, #000000 65%, transparent);
+    --auth-right-bg: #18151f;
+    --auth-card-bg: #241f2b;
+    --auth-card-border: #4c4052;
+    --auth-input-bg: #241f2b;
   }
 
   * {
@@ -152,6 +192,9 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    font-family: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 22px;
   }
 
   h1,
@@ -159,6 +202,7 @@
   h3,
   h4 {
     color: var(--heading);
+    font-family: var(--font-archivo), var(--font-onest), ui-sans-serif, system-ui, sans-serif;
     letter-spacing: -0.02em;
   }
 
@@ -174,16 +218,25 @@
   }
 }
 
+.font-display {
+  font-family: var(--font-archivo), var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-data {
+  font-family: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
 .bg-promo-gradient {
   background: linear-gradient(180deg, var(--promo-from) 0%, var(--promo-to) 100%);
   color: var(--promo-foreground);
 }
 
 .bg-auth-brand-panel {
-  background-color: var(--juniper);
+  background-color: var(--rail);
   background-image:
-    radial-gradient(circle at 86% 14%, color-mix(in srgb, var(--leaf) 18%, transparent) 0%, transparent 48%),
-    linear-gradient(45deg, var(--coral) 0%, var(--juniper) 100%);
+    radial-gradient(circle at 86% 14%, color-mix(in srgb, #fda1a2 16%, transparent) 0%, transparent 48%),
+    linear-gradient(145deg, #1d1842 0%, #2b1f3e 55%, #49263d 100%);
 }
 
 .spotlight-card::before {
@@ -202,6 +255,32 @@
 
 .spotlight-card:hover::before {
   opacity: 1;
+}
+
+.bg-specimen-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, #ded7e2 65%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, #ded7e2 65%, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@keyframes auth-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.animate-auth-shake {
+  animation: auth-shake 0.35s ease-in-out;
 }
 
 @media print {
@@ -234,25 +313,6 @@
     background: #ffffff !important;
     color: #111827 !important;
   }
-}
-
-@keyframes auth-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20%,
-  60% {
-    transform: translateX(-5px);
-  }
-  40%,
-  80% {
-    transform: translateX(5px);
-  }
-}
-
-.animate-auth-shake {
-  animation: auth-shake 0.35s ease-in-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
