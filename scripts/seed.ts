@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { scopedCreate } from "@/lib/tenancy/scope";
@@ -168,6 +169,7 @@ async function main() {
   const draft = await createDraft(ctx, baseValues);
   const finalized = await finalizeInvoice(ctx, draft.id);
   await recordPayment(ctx, finalized.id, {
+    requestId: randomUUID(),
     amountRupees: 250,
     paidAt: new Date(),
     mode: "UPI",

@@ -133,8 +133,9 @@ export function TaxBillClient({ initialReport }: { initialReport: MonthlyTaxBill
                 <th className="p-3 text-center">S. No.</th>
                 <th className="p-3">BE/SB No &amp; Date</th>
                 <th className="p-3 text-right">Taxable Amount</th>
-                <th className="p-3 text-right">CGST (9%)</th>
-                <th className="p-3 text-right">SGST (9%)</th>
+                <th className="p-3 text-right">CGST</th>
+                <th className="p-3 text-right">SGST</th>
+                <th className="p-3 text-right">IGST</th>
                 <th className="p-3">Invoice No &amp; Date</th>
                 <th className="p-3 text-right">GMR Warehouse Charges</th>
                 <th className="p-3">Recipient Name</th>
@@ -148,6 +149,7 @@ export function TaxBillClient({ initialReport }: { initialReport: MonthlyTaxBill
                   <td className="p-3 text-right">{formatAmount(row.taxableAmountRupees)}</td>
                   <td className="p-3 text-right">{formatAmount(row.cgstRupees)}</td>
                   <td className="p-3 text-right">{formatAmount(row.sgstRupees)}</td>
+                  <td className="p-3 text-right">{formatAmount(row.igstRupees)}</td>
                   <td className="p-3">{row.invoiceNoAndDate || "—"}</td>
                   <td className="p-3 text-right">
                     {row.gmrWarehouseChargesRupees === null
@@ -159,8 +161,8 @@ export function TaxBillClient({ initialReport }: { initialReport: MonthlyTaxBill
               ))}
               {report.rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-muted-foreground">
-                    No invoices found for {report.monthLabel}.
+                  <td colSpan={9} className="p-8 text-center text-muted-foreground">
+                    No issued invoices found for {report.monthLabel}.
                   </td>
                 </tr>
               )}
@@ -175,6 +177,7 @@ export function TaxBillClient({ initialReport }: { initialReport: MonthlyTaxBill
                   </td>
                   <td className="p-3 text-right">{formatAmount(report.totals.cgstRupees)}</td>
                   <td className="p-3 text-right">{formatAmount(report.totals.sgstRupees)}</td>
+                  <td className="p-3 text-right">{formatAmount(report.totals.igstRupees)}</td>
                   <td className="p-3" />
                   <td className="p-3 text-right">
                     {formatAmount(report.totals.gmrWarehouseChargesRupees)}

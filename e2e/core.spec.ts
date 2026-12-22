@@ -8,7 +8,9 @@ import {
   signOutViaUi,
   signUpAndOnboardViaUi,
 } from "./helpers/control";
-import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
+import { buildReferenceInvoiceForm, VALID_RECIPIENT_FIXTURE } from "../tests/fixtures/invoice-fixtures";
+
+test.use({ timezoneId: "Asia/Kolkata" });
 
 let uidCounter = 0;
 function nextTag(prefix: string): string {
@@ -164,7 +166,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     );
 
     // Save Draft -> redirects or updates URL to edit & persists on reload
-    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText(/Invoice saved|All changes saved/i)).toBeVisible({ timeout: 10000 });
 
     const editInvoiceId = page.url().match(/\/invoices\/([a-f0-9]+)\/edit/)?.[1];
@@ -174,10 +176,13 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       await expect(page.locator(".invoice-document")).toContainText("9,948.00");
     }
 
-    // Send Invoice modal
-    await page.getByRole("button", { name: "Send Invoice" }).click();
-    await expect(page.getByText(/Your invoice has been sent successfully/i)).toBeVisible();
-    await page.getByRole("button", { name: "Back to Invoices" }).click();
+    // Review the persisted draft and finalize it explicitly.
+    await page.getByRole("button", { name: "Review invoice" }).click();
+    const review = page.getByRole("dialog");
+    await expect(review.locator(".invoice-document")).toContainText("9,948.00");
+    await review.getByRole("button", { name: "Finalize invoice" }).click();
+    await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to invoices" }).click();
     await page.waitForURL((url) => url.pathname === "/invoices", { timeout: 15000 });
 
     // Confirm invoice appears in list & filter works
@@ -199,9 +204,9 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     const pdfBuf = await pdfRes.body();
     expect(pdfBuf.subarray(0, 5).toString("utf8")).toBe("%PDF-");
 
-    // Finalize & record payment (checks API + Dashboard reflection)
-    const finRes = await apiPost(page, `/api/invoices/${invId}/finalize`);
-    expect(finRes.status).toBe(200);
+    // Reopen the issued invoice from the index and verify payment is available.
+    await page.getByRole("link", { name: "Manage", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Record payment" })).toBeVisible();
     const payRes = await apiPost(page, `/api/invoices/${invId}/payments`, {
       amountRupees: 9948,
       paidAt: "2026-12-01",
@@ -283,7 +288,140 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     const { invoice } = invRes.json;
 
     await page.goto(`/invoices/${invoice.id}/edit`);
-    await expect(page.getByRole("button", { name: /Finalize invoice/i })).toBeVisible();
+    const reviewUrl = `**/api/invoices/${invoice.id}?review=1`;
+    let releaseReview!: () => void;
+    const wait = new Promise<void>((resolve) => { releaseReview = resolve; });
+    await page.route(reviewUrl, async (route) => {
+      await wait;
+      await route.continue();
+    });
+    try {
+      await page.getByRole("button", { name: "Review invoice" }).click();
+      await expect(page.getByLabel("Item 1 description")).toBeDisabled();
+    } finally {
+      releaseReview();
+    }
+    await page.clock.setFixedTime(new Date("2026-12-11T09:00:00.000Z"));
+    await page.getByRole("dialog").getByRole("button", { name: "Finalize invoice" }).click();
+    await expect(page.getByLabel("Paid at")).toHaveValue("2026-12-11T14:30");
+    await page.getByLabel("Amount (Rs)").fill("1000");
+    const paymentRequest = page.waitForRequest((request) =>
+      request.method() === "POST" && request.url().endsWith(`/api/invoices/${invoice.id}/payments`),
+    );
+    await page.getByRole("button", { name: "Record payment" }).click();
+    const payment = (await paymentRequest).postDataJSON();
+    expect(payment).toMatchObject({ paidAt: "2026-12-11T09:00:00.000Z", requestId: expect.stringMatching(/^[0-9a-f-]{16,64}$/) });
+    await expect(page.getByText("Payment recorded")).toBeVisible();
+  });
+
+  test("reloads and prints a draft for an archived recipient without offering it for selection", async ({ page }) => {
+    const tag = nextTag("archived-recipient");
+    await signInSeededUserViaUi(page, {
+      companyName: `Archived Recipient Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    const archivedName = "Previous Billing Client";
+    const archived = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      ...VALID_RECIPIENT_FIXTURE, name: archivedName,
+    });
+    expect(archived.status).toBe(201);
+    const replacementName = "Replacement Billing Client";
+    const replacementAddress = "Freight Annex Road";
+    const replacement = await apiPost(page, "/api/recipients", {
+      ...VALID_RECIPIENT_FIXTURE, name: replacementName, gstin: "",
+      address: { ...VALID_RECIPIENT_FIXTURE.address, line1: replacementAddress },
+    });
+    expect(replacement.status).toBe(201);
+    const recent = await Promise.all(Array.from({ length: 100 }, (_, index) =>
+      apiPost(page, "/api/recipients", { ...VALID_RECIPIENT_FIXTURE, name: `Recent Client ${index + 1}`, gstin: "" }),
+    ));
+    expect(recent.every((response) => response.status === 201)).toBe(true);
+    const recipientId = archived.json.recipient.id;
+    const draft = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", buildReferenceInvoiceForm(recipientId, {
+      recipientName: archivedName,
+    }));
+    expect(draft.status).toBe(201);
+    const { id } = draft.json.invoice;
+    const removed = await page.request.delete(`/api/recipients/${recipientId}`, {
+      headers: { Origin: new URL(page.url()).origin },
+    });
+    expect(removed.ok()).toBe(true);
+
+    const openEditor = async () => {
+      const ready = page.waitForResponse((response) => response.url().includes(`/api/recipients/${recipientId}/particulars?`));
+      await page.goto(`/invoices/${id}/edit`);
+      await ready;
+    };
+    await openEditor();
+    await page.getByLabel("Item 1 description").fill("Updated for archived recipient");
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByText(/Invoice saved|All changes saved/i)).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Item 1 description")).toHaveValue("Updated for archived recipient");
+    await expect(page.locator("#recipientSelect")).toContainText(archivedName);
+    await page.goto(`/invoices/${id}/print`);
+    await expect(page.locator(".invoice-document")).toContainText(archivedName);
+    await expect(page.locator(".invoice-document")).toContainText("Updated for archived recipient");
+
+    await openEditor();
+    await page.locator("#recipientSelect").click();
+    await expect(page.getByRole("option", { name: archivedName })).toHaveCount(0);
+    const replacementOption = page.getByRole("option", { name: replacementName });
+    await expect(replacementOption).toHaveCount(0);
+    await page.getByRole("searchbox", { name: "Search recipients" }).fill(replacementName);
+    await replacementOption.click();
+    await expect(page.locator(".invoice-document")).toContainText(replacementAddress);
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByText(/Invoice saved|All changes saved/i)).toBeVisible();
+    await page.reload();
+    await expect(page.locator("#recipientSelect")).toContainText(replacementName);
+  });
+
+  test("autosave persists the latest edit made during an in-flight save", async ({ page }) => {
+    const tag = nextTag("autosave");
+    await signInSeededUserViaUi(page, {
+      companyName: `Autosave Co ${tag}`,
+      name: "Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    const recipient = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", VALID_RECIPIENT_FIXTURE);
+    expect(recipient.status).toBe(201);
+    const draft = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", buildReferenceInvoiceForm(recipient.json.recipient.id));
+    expect(draft.status).toBe(201);
+    const { id } = draft.json.invoice;
+    await page.goto(`/invoices/${id}/edit`);
+    const description = page.getByLabel("Item 1 description");
+    await expect(description).toBeVisible();
+    await page.clock.install();
+
+    let resumeSave!: () => void;
+    const hold = new Promise<void>((resolve) => { resumeSave = resolve; });
+    let held = false;
+    await page.route(`**/api/invoices/${id}`, async (route) => {
+      if (route.request().method() === "PATCH" && !held) {
+        held = true;
+        await hold;
+      }
+      await route.continue();
+    });
+    try {
+      const firstSave = page.waitForRequest((request) => request.method() === "PATCH" && request.url().endsWith(`/api/invoices/${id}`));
+      await description.fill("First edit");
+      await page.clock.runFor(1900);
+      await firstSave;
+      await description.fill("Latest edit");
+      await page.clock.runFor(1900);
+    } finally {
+      resumeSave();
+    }
+
+    await expect.poll(async () => {
+      const result = await page.request.get(`/api/invoices/${id}`);
+      return (await result.json()).invoice.values.particulars[0].description;
+    }).toBe("Latest edit");
   });
 
   test("Use previous button clones items from prior invoice without crashing", async ({ page }) => {
@@ -444,7 +582,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     });
     expect(recRes.status).toBe(201);
 
-    // Double-click Send Invoice must create only 1 invoice
+    // Opening review twice must create only one draft.
     await page.goto("/invoices/new");
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: "Neg Client" }).click();
@@ -460,9 +598,10 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       await route.continue();
     });
 
-    const sendBtn = page.getByRole("button", { name: "Send Invoice" });
-    await sendBtn.dblclick();
-    await expect(page.getByText(/Your invoice has been sent successfully/i)).toBeVisible({
+    await page.locator("#invoiceNumber").fill(`INV/DRAFT/${tag}`);
+    const reviewBtn = page.getByRole("button", { name: "Review invoice" });
+    await reviewBtn.dblclick();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Review invoice" })).toBeVisible({
       timeout: 15000,
     });
     expect(postCount).toBe(1);
@@ -478,7 +617,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     const existingNum = listBefore.items[0]!.invoiceNumber;
     await page.locator("#invoiceNumber").fill(existingNum);
     await page.getByLabel("Item 1 description").fill("Duplicate Check");
-    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText(/already in use/i)).toBeVisible({ timeout: 10000 });
 
     // Network failure on save shows error & preserves typed fields
@@ -489,7 +628,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       }
       return route.continue();
     });
-    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByLabel("Item 1 description")).toHaveValue("Duplicate Check");
     await expect(page.getByText(/Could not|failed|error/i).first()).toBeVisible({ timeout: 10000 });
     await page.unroute("**/api/invoices*");
@@ -526,7 +665,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.getByLabel("Item 1 description").fill("Expiry Check");
 
     await context.clearCookies();
-    await page.getByRole("button", { name: "Save as Draft" }).click();
+    await page.getByRole("button", { name: "Save draft" }).click();
     // Should display a friendly session-expired/sign-in message, NOT a raw JSON.parse/Method Not Allowed crash
     await expect(page.getByText(/session expired|sign in|unauthorized/i).first()).toBeVisible({
       timeout: 10000,

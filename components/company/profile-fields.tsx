@@ -140,7 +140,7 @@ export function TaxFields() {
 }
 
 function MaskedBankAccountInput({ index }: { index: number }) {
-  const { register, control } = useFormContext<CompanyProfileValues>();
+  const { register, control, formState } = useFormContext<CompanyProfileValues>();
   const [revealed, setRevealed] = useState(false);
   const [focused, setFocused] = useState(false);
   const fieldName = `bankAccounts.${index}.accountNumber` as const;
@@ -185,12 +185,13 @@ function MaskedBankAccountInput({ index }: { index: number }) {
           aria-label="Masked account number"
         />
       )}
+      <FieldError message={fieldError(formState.errors, fieldName)} />
     </div>
   );
 }
 
 export function BankFields() {
-  const { control, register, formState } = useFormContext<CompanyProfileValues>();
+  const { control, register } = useFormContext<CompanyProfileValues>();
   const { fields, append, remove } = useFieldArray({ control, name: "bankAccounts" });
 
   return (
@@ -209,10 +210,6 @@ export function BankFields() {
             />
             Default account
           </label>
-          <FieldError
-            message={fieldError(formState.errors, `bankAccounts.${index}.ifsc`)}
-            className="text-sm"
-          />
           <div className="sm:col-span-2">
             <Button type="button" variant="outline" size="sm" onClick={() => remove(index)}>
               Remove account

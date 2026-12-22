@@ -33,7 +33,7 @@ describe("monthly tax bill and excel export", () => {
     ).toBeNull();
   });
 
-  it("computes 9% CGST, 9% SGST, auto-calculated GMR Warehouse Charges, and recipient shortforms", async () => {
+  it("reports stored CGST, SGST and IGST alongside warehouse charges and recipient shortforms", async () => {
     const recPremierId = new Types.ObjectId();
     const recOnyxId = new Types.ObjectId();
 
@@ -83,8 +83,8 @@ describe("monthly tax bill and excel export", () => {
           totals: {
             totalNonTaxable: 117500,
             totalTaxable: 300000,
-            totalCGST: 27000,
-            totalSGST: 27000,
+            totalCGST: 7500,
+            totalSGST: 7500,
             totalIGST: 0,
             grandTotal: 471500,
             advancePaid: 0,
@@ -105,8 +105,8 @@ describe("monthly tax bill and excel export", () => {
             totalTaxable: 2623100,
             totalCGST: 0,
             totalSGST: 0,
-            totalIGST: 0,
-            grandTotal: 2623100,
+            totalIGST: 64800,
+            grandTotal: 2687900,
             advancePaid: 0,
             balanceDue: 2623100,
             amountInWords: "",
@@ -122,8 +122,9 @@ describe("monthly tax bill and excel export", () => {
       serialNo: 1,
       beSbNoAndDate: "5279533/14.11.2026",
       taxableAmountRupees: 3000,
-      cgstRupees: 270,
-      sgstRupees: 270,
+      cgstRupees: 75,
+      sgstRupees: 75,
+      igstRupees: 0,
       invoiceNoAndDate: "SR/2026-27/0001/15.11.2026",
       gmrWarehouseChargesRupees: 211.5,
       recipientName: "PREMIER",
@@ -131,8 +132,9 @@ describe("monthly tax bill and excel export", () => {
     expect(report.rows[1]).toMatchObject({
       serialNo: 2,
       taxableAmountRupees: 26231,
-      cgstRupees: 2360.79,
-      sgstRupees: 2360.79,
+      cgstRupees: 0,
+      sgstRupees: 0,
+      igstRupees: 648,
       gmrWarehouseChargesRupees: null,
       recipientName: "Onyx",
     });
@@ -151,15 +153,17 @@ describe("monthly tax bill and excel export", () => {
       "S. No.",
       "BE/SB No & Date",
       "Taxable Amount",
-      "CGST (9%)",
-      "SGST (9%)",
+      "CGST",
+      "SGST",
+      "IGST",
       "Invoice No & Date",
       "GMR Warehouse Charges",
       "Recipient Name",
     ]);
-    expect(sheet?.getRow(4).getCell(7).value).toBe(211.5);
-    expect(sheet?.getRow(4).getCell(8).value).toBe("PREMIER");
-    expect(sheet?.getRow(5).getCell(7).value).toBeNull();
-    expect(sheet?.getRow(5).getCell(8).value).toBe("Onyx");
+    expect(sheet?.getRow(4).getCell(8).value).toBe(211.5);
+    expect(sheet?.getRow(4).getCell(9).value).toBe("PREMIER");
+    expect(sheet?.getRow(5).getCell(6).value).toBe(648);
+    expect(sheet?.getRow(5).getCell(8).value).toBeNull();
+    expect(sheet?.getRow(5).getCell(9).value).toBe("Onyx");
   });
 });

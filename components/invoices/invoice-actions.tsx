@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,10 @@ type Props = {
   canManage: boolean;
 };
 
+function localDateTimeValue(date: Date): string {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 export function InvoiceActions({
   invoiceId,
   status,
@@ -31,12 +35,13 @@ export function InvoiceActions({
 }: Props) {
   const router = useRouter();
   const [amount, setAmount] = useState("");
-  const [paidAt, setPaidAt] = useState(new Date().toISOString().slice(0, 16));
+  const [paidAt, setPaidAt] = useState(() => localDateTimeValue(new Date()));
   const [mode, setMode] = useState<string>("UPI");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const pendingPayment = useRef<{ body: string; id: string } | null>(null);
 
   async function post(path: string, body?: unknown): Promise<boolean> {
     setBusy(true);
@@ -67,26 +72,7 @@ export function InvoiceActions({
   }
 
   if (status === "DRAFT") {
-    return (
-      <div className="space-y-2 rounded-md border bg-muted/30 p-4">
-        <p className="text-sm">This invoice is a draft. Finalizing locks it and prevents further edits.</p>
-        <Button
-          disabled={busy}
-          onClick={async () => {
-            if (!window.confirm("Finalize this invoice? It will become read-only.")) {
-              return;
-            }
-            const ok = await post("finalize");
-            if (ok) {
-              setMessage("Invoice finalized");
-            }
-          }}
-        >
-          Finalize invoice
-        </Button>
-        {message && <p className="text-sm text-muted-foreground">{message}</p>}
-      </div>
-    );
+    return null;
   }
 
   if (status === "CANCELLED") {
@@ -161,6 +147,7 @@ export function InvoiceActions({
               id="paymentDate"
               type="datetime-local"
               value={paidAt}
+              suppressHydrationWarning
               onChange={(event) => setPaidAt(event.target.value)}
             />
           </div>
@@ -179,16 +166,30 @@ export function InvoiceActions({
         </div>
 
         <Button
-          disabled={busy || !amount || balanceDue === 0}
+          disabled={busy || !amount || !paidAt || balanceDue === 0}
           onClick={async () => {
-            const ok = await post("payments", {
+            const date = new Date(paidAt);
+            if (!Number.isFinite(date.getTime())) {
+              setMessage("Choose a valid payment date and time");
+              return;
+            }
+            const payment = {
               amountRupees: Number(amount),
-              paidAt: new Date(paidAt).toISOString(),
+              paidAt: date.toISOString(),
               mode,
               reference,
               note,
-            });
+            };
+            const body = JSON.stringify(payment);
+            if (pendingPayment.current?.body !== body) {
+              const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+                byte.toString(16).padStart(2, "0"),
+              ).join("");
+              pendingPayment.current = { body, id };
+            }
+            const ok = await post("payments", { ...payment, requestId: pendingPayment.current.id });
             if (ok) {
+              pendingPayment.current = null;
               setAmount("");
               setReference("");
               setNote("");

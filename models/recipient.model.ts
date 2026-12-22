@@ -11,6 +11,7 @@ export interface IRecipient {
   gstin: string;
   email: string;
   phone: string;
+  archivedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,6 +24,7 @@ const recipientSchema = new Schema<IRecipient>(
     gstin: { type: String, default: "", trim: true, uppercase: true },
     email: { type: String, default: "", trim: true, lowercase: true },
     phone: { type: String, default: "", trim: true },
+    archivedAt: { type: Date },
   },
   { timestamps: true },
 );
@@ -32,7 +34,7 @@ recipientSchema.index({ tenantId: 1, name: 1 });
 recipientSchema.index({ tenantId: 1, createdAt: -1 });
 
 const existingRecipientModel = models.Recipient as Model<IRecipient> | undefined;
-if (existingRecipientModel && !existingRecipientModel.schema.path("shortForm")) {
+if (existingRecipientModel && !existingRecipientModel.schema.path("archivedAt")) {
   delete models.Recipient;
 }
 

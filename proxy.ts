@@ -1,4 +1,4 @@
-import type { NextFetchEvent, NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import NextAuth from "next-auth";
 import { authConfig } from "@/lib/auth/config";
 import { isMaintenanceMode } from "@/lib/env";
@@ -26,6 +26,11 @@ export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
         "Retry-After": "300",
       },
     });
+  }
+
+  const pathname = req.nextUrl.pathname;
+  if (/^\/api\/(auth|password)(\/|$)/.test(pathname)) {
+    return NextResponse.next();
   }
 
   const response = await authHandler(req, ev);
@@ -60,6 +65,8 @@ export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
 
 export const config = {
   matcher: [
+    "/api/auth/:path*",
+    "/api/password/:path*",
     "/((?!api/auth|api/health|api/password|_next/static|_next/image|favicon.ico|.*\\.html$|sign-in|sign-up|login|signup|forgot-password|verify-code|reset-password|pdf-render|legal|terms|privacy|dpa|subprocessors|cookies|security).*)",
   ],
 };

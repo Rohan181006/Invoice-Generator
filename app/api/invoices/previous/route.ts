@@ -10,7 +10,8 @@ export async function GET(request: NextRequest) {
     if (!recipientId) {
       return NextResponse.json({ error: "recipientId is required" }, { status: 400 });
     }
-    const result = await getPreviousParticulars(ctx, recipientId);
+    const excludeInvoiceId = request.nextUrl.searchParams.get("excludeInvoiceId") ?? undefined;
+    const result = await getPreviousParticulars(ctx, recipientId, excludeInvoiceId);
     return NextResponse.json(result);
   } catch (error) {
     return apiError(error, "Loading previous particulars failed");

@@ -14,6 +14,8 @@ export interface IUser {
   googleId?: string;
   avatarUrl?: string;
   emailVerified?: Date;
+  lastPasswordResetAt?: Date;
+  passwordResetTokenId?: Types.ObjectId;
   sessionVersion: number;
   onboardingComplete: boolean;
   role: Role;
@@ -54,6 +56,8 @@ const userSchema = new Schema<IUser>(
     },
     avatarUrl: { type: String, default: "" },
     emailVerified: { type: Date },
+    lastPasswordResetAt: { type: Date },
+    passwordResetTokenId: { type: Schema.Types.ObjectId },
     sessionVersion: { type: Number, required: true, default: 0 },
     onboardingComplete: { type: Boolean, required: true, default: false },
     role: { type: String, enum: ROLES, required: true, default: "STAFF" },

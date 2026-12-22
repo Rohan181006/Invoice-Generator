@@ -2,14 +2,15 @@ import { LEGAL_OPERATIONAL_DEFAULTS } from "@/legal.config";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { deleteCachedInvoicePdfs, deletePrivacyExportFile } from "@/lib/gridfs/files";
 import { AuditLogModel } from "@/models/audit-log.model";
-import { InvoiceModel } from "@/models/invoice.model";
+import { InvoiceModel, type IInvoice } from "@/models/invoice.model";
 import {
   PasswordResetRequestModel,
   PasswordResetTokenModel,
 } from "@/models/password-reset.model";
 import { PrivacyJobModel } from "@/models/privacy-job.model";
-import { executePrivacyDeletionJob } from "./privacy.service";
+import { executePrivacyDeletionJob, runnablePrivacyDeletionFilter } from "./privacy.service";
 import { writeAuditLog } from "./audit.service";
+import { deliverFinalizationAudit, deliverPaymentAudit } from "./invoice-lifecycle.service";
 
 export type RetentionRunReport = {
   ranAt: string;
@@ -28,6 +29,20 @@ export async function runDataRetentionJob(options: {
 } = {}): Promise<RetentionRunReport> {
   await connectToDatabase();
   const now = options.now ?? new Date();
+
+  const pendingInvoiceAudits = InvoiceModel.collection.find<Pick<IInvoice,
+    "_id" | "tenantId" | "invoiceNumber" | "finalizationAuditPending" | "finalizedBy" | "finalizedAt" | "payments"
+  >>({
+    $or: [{ finalizationAuditPending: true }, { "payments.auditPending": true }],
+  }, {
+    projection: { _id: 1, tenantId: 1, invoiceNumber: 1, finalizationAuditPending: 1, finalizedBy: 1, finalizedAt: 1, payments: 1 },
+  });
+  for await (const invoice of pendingInvoiceAudits) {
+    await deliverFinalizationAudit(invoice);
+    for (const payment of invoice.payments ?? []) {
+      await deliverPaymentAudit(invoice.tenantId.toString(), invoice._id.toString(), payment);
+    }
+  }
 
   const softDeleteCutoff = new Date(
     now.getTime() -
@@ -62,35 +77,36 @@ export async function runDataRetentionJob(options: {
 
   let purgedExpiredExports = 0;
   for (const job of expiredExports) {
-    if (job.fileId) {
-      await deletePrivacyExportFile(job.fileId);
+    try {
+      if (job.fileId) await deletePrivacyExportFile(job.fileId);
+      await PrivacyJobModel.updateOne(
+        { _id: job._id },
+        { $set: { fileId: "", filename: "" } },
+      );
+      purgedExpiredExports += 1;
+    } catch {
+      console.error("Expired privacy export will be retried", { jobId: job._id.toString() });
     }
-    await PrivacyJobModel.updateOne(
-      { _id: job._id },
-      { $set: { fileId: "", filename: "" } },
-    );
-    purgedExpiredExports += 1;
   }
 
   // 3. Execute scheduled user/tenant deletions past grace window
-  const dueDeletions = await PrivacyJobModel.find({
-    type: { $in: ["delete_user", "delete_tenant"] },
-    status: "PENDING",
-    scheduledFor: { $lte: now },
-  })
+  const dueDeletions = await PrivacyJobModel.find(runnablePrivacyDeletionFilter(now))
     .select("_id")
     .lean();
 
   let executedScheduledDeletions = 0;
   for (const job of dueDeletions) {
-    await executePrivacyDeletionJob(job._id.toString());
-    executedScheduledDeletions += 1;
+    try {
+      if (await executePrivacyDeletionJob(job._id.toString(), { now })) executedScheduledDeletions += 1;
+    } catch {
+      console.error("Privacy deletion will be retried", { jobId: job._id.toString() });
+    }
   }
 
   // 4. Purge soft-deleted invoices past retention window (plus their cached PDFs)
   const softDeletedInvoices = await InvoiceModel.collection
     .find(
-      { isDeleted: true, deletedAt: { $lte: softDeleteCutoff } },
+      { status: "DRAFT", isDeleted: true, deletedAt: { $lte: softDeleteCutoff } },
       { projection: { _id: 1, tenantId: 1 } },
     )
     .toArray();

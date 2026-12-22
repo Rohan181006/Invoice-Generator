@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { getConfiguredAuthSecret } from "@/lib/env";
+import { ServiceUnavailableError } from "@/lib/errors";
 import { ROLES, type Role, type TenantContext } from "@/lib/tenancy/types";
 
 type PdfTokenPayload = {
@@ -9,10 +11,6 @@ type PdfTokenPayload = {
   exp: number;
 };
 
-function getSigningSecret(): string {
-  return process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || "invoice-studio-pdf-secret";
-}
-
 function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }
@@ -22,6 +20,10 @@ export function signPdfRenderToken(
   invoiceId: string,
   ttlSeconds = 90,
 ): string {
+  const secret = getConfiguredAuthSecret();
+  if (!secret) {
+    throw new ServiceUnavailableError("PDF signing key is not configured");
+  }
   const payload: PdfTokenPayload = {
     invoiceId,
     tenantId: ctx.tenantId,
@@ -31,16 +33,20 @@ export function signPdfRenderToken(
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const sig = crypto
-    .createHmac("sha256", getSigningSecret())
-    .update(encoded)
+    .createHmac("sha256", secret)
+    .update(`invoice-pdf:${encoded}`)
     .digest("base64url");
   return `${encoded}.${sig}`;
 }
 
 export function verifyPdfRenderToken(
   token: string,
-  expectedInvoiceId?: string,
+  expectedInvoiceId: string,
 ): TenantContext | null {
+  const secret = getConfiguredAuthSecret();
+  if (!secret) {
+    return null;
+  }
   const parts = token.split(".");
   if (parts.length !== 2) {
     return null;
@@ -51,8 +57,8 @@ export function verifyPdfRenderToken(
   }
 
   const expectedSig = crypto
-    .createHmac("sha256", getSigningSecret())
-    .update(encoded)
+    .createHmac("sha256", secret)
+    .update(`invoice-pdf:${encoded}`)
     .digest("base64url");
 
   const sigBuf = Buffer.from(sig, "utf8");
@@ -64,16 +70,17 @@ export function verifyPdfRenderToken(
   try {
     const decoded = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as Partial<PdfTokenPayload>;
     if (
-      !decoded.invoiceId ||
-      !decoded.tenantId ||
-      !decoded.userId ||
+      typeof decoded.invoiceId !== "string" ||
+      typeof decoded.tenantId !== "string" ||
+      typeof decoded.userId !== "string" ||
       !isRole(decoded.role) ||
       typeof decoded.exp !== "number" ||
-      decoded.exp < Math.floor(Date.now() / 1000)
+      !Number.isSafeInteger(decoded.exp) ||
+      decoded.exp <= Math.floor(Date.now() / 1000)
     ) {
       return null;
     }
-    if (expectedInvoiceId && decoded.invoiceId !== expectedInvoiceId) {
+    if (decoded.invoiceId !== expectedInvoiceId) {
       return null;
     }
     return {

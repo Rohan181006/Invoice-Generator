@@ -1,5 +1,6 @@
 import type { Browser, Page } from "playwright";
 import { ServiceUnavailableError } from "@/lib/errors";
+import { getPdfRenderOrigin } from "@/lib/pdf/origin";
 
 const MAX_CONCURRENT_PDF_JOBS = 4;
 // Bound the wait queue so an authenticated user cannot exhaust memory by
@@ -116,47 +117,50 @@ export async function warmPdfBrowser(): Promise<void> {
 async function waitForAssets(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    const images = Array.from(document.querySelectorAll("img"));
-    await Promise.all(
-      images.map((img) => {
-        if (img.complete) {
-          return Promise.resolve();
-        }
-        return new Promise<void>((resolve) => {
-          img.addEventListener("load", () => resolve(), { once: true });
-          img.addEventListener("error", () => resolve(), { once: true });
-        });
-      }),
-    );
+    await Promise.all(Array.from(document.images, (image) => image.decode()));
   });
 }
 
 export async function renderInvoicePdfFromUrl(url: string): Promise<Buffer> {
+  const origin = getPdfRenderOrigin();
+  if (new URL(url).origin !== origin) {
+    throw new ServiceUnavailableError("PDF render URL does not match the configured origin");
+  }
   await acquireSlot();
   try {
     const browser = await getPdfBrowser();
-    const targetOrigin = new URL(url).origin;
     const context = await browser.newContext({
       viewport: { width: 1240, height: 1754 },
+      serviceWorkers: "block",
     });
 
     try {
-      const page = await context.newPage();
-      await page.route("**/*", (route) => {
-        const reqUrl = route.request().url();
-        if (
-          reqUrl.startsWith(targetOrigin) ||
-          reqUrl.startsWith("data:") ||
-          reqUrl.startsWith("blob:")
-        ) {
-          return route.continue();
+      await context.route("**/*", async (route) => {
+        if (new URL(route.request().url()).origin !== origin) {
+          await route.abort();
+          return;
         }
-        return route.abort();
+        // Fetch without redirects so the next request cannot leave the configured origin.
+        try {
+          const response = await route.fetch({ maxRedirects: 0, timeout: 15_000 });
+          if (response.status() >= 300 && response.status() < 400) {
+            await route.abort();
+            return;
+          }
+          await route.fulfill({ response });
+        } catch {
+          await route.abort();
+        }
       });
 
-      await page.goto(url, { waitUntil: "load", timeout: 15000 });
-      await waitForAssets(page);
+      const page = await context.newPage();
       await page.emulateMedia({ media: "print" });
+      const response = await page.goto(url, { waitUntil: "load", timeout: 15_000 });
+      if (!response?.ok()) {
+        throw new ServiceUnavailableError("Invoice print page could not be loaded");
+      }
+      await page.locator("article.invoice-document").waitFor({ state: "visible", timeout: 5_000 });
+      await waitForAssets(page);
 
       const pdfBuffer = await page.pdf({
         format: "A4",
@@ -166,6 +170,9 @@ export async function renderInvoicePdfFromUrl(url: string): Promise<Buffer> {
         margin: { top: "0", right: "0", bottom: "0", left: "0" },
       });
       return Buffer.from(pdfBuffer);
+    } catch (error) {
+      if (error instanceof ServiceUnavailableError) throw error;
+      throw new ServiceUnavailableError("Invoice document could not be rendered");
     } finally {
       await context.close();
     }

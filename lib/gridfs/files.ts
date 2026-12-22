@@ -309,12 +309,23 @@ export async function readPrivacyExportFile(input: {
   };
 }
 
+export async function findPrivacyExportFileIds(ctx: TenantContext, fileIds: string[]): Promise<Set<string>> {
+  const ids = fileIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+  if (!ids.length) return new Set();
+  const db = await getDatabase();
+  const files = await db.collection<{ _id: Types.ObjectId }>(`${PRIVACY_EXPORTS_BUCKET}.files`).find({
+    _id: { $in: ids },
+    "metadata.userId": ctx.userId,
+    $or: [{ "metadata.tenantId": ctx.tenantId }, { "metadata.tenantId": { $exists: false } }],
+  }, { projection: { _id: 1 } }).toArray();
+  return new Set(files.map((file) => file._id.toString()));
+}
+
 export async function deletePrivacyExportFile(fileId: string): Promise<void> {
   const objectId = toObjectId(fileId, "fileId");
-  const bucket = await getBucket(PRIVACY_EXPORTS_BUCKET);
-  await bucket.delete(objectId).catch(() => {
-    void 0;
-  });
+  const db = await getDatabase();
+  await db.collection(`${PRIVACY_EXPORTS_BUCKET}.chunks`).deleteMany({ files_id: objectId });
+  await db.collection(`${PRIVACY_EXPORTS_BUCKET}.files`).deleteOne({ _id: objectId });
 }
 
 export async function deleteAllTenantGridFsFiles(tenantId: string): Promise<number> {
@@ -322,16 +333,14 @@ export async function deleteAllTenantGridFsFiles(tenantId: string): Promise<numb
   let deletedCount = 0;
 
   for (const bucketName of [TENANT_FILES_BUCKET, INVOICE_PDFS_BUCKET, PRIVACY_EXPORTS_BUCKET]) {
-    const bucket = await getBucket(bucketName);
-    const docs = await db
-      .collection<{ _id: Types.ObjectId }>(`${bucketName}.files`)
-      .find({ "metadata.tenantId": tenantId }, { projection: { _id: 1 } })
-      .toArray();
-    for (const doc of docs) {
-      await bucket.delete(doc._id).catch(() => {
-        void 0;
-      });
-      deletedCount += 1;
+    const files = db.collection<{ _id: Types.ObjectId }>(`${bucketName}.files`);
+    const chunks = db.collection(`${bucketName}.chunks`);
+    const scope = { "metadata.tenantId": tenantId };
+    for await (const file of files.find(scope, { projection: { _id: 1 } })) {
+      // Keep the file record so an interrupted chunk deletion can be retried.
+      await chunks.deleteMany({ files_id: file._id });
+      const removed = await files.deleteOne({ _id: file._id, ...scope });
+      deletedCount += removed.deletedCount;
     }
   }
   return deletedCount;

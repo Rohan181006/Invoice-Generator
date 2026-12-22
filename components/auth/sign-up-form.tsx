@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Building2, Mail, User } from "lucide-react";
+import { Building2, KeyRound, Mail, User } from "lucide-react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,10 +18,19 @@ import { PasswordInput } from "@/components/auth/password-input";
 import { PasswordStrengthMeter } from "@/components/auth/password-strength";
 import { signupFormSchema, type SignupFormValues } from "@/schemas/auth";
 
-export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
+export function SignUpForm({
+  embedded = false,
+  requiresEmailVerification = false,
+}: {
+  embedded?: boolean;
+  requiresEmailVerification?: boolean;
+}) {
   const router = useRouter();
   const idPrefix = useId();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [resending, setResending] = useState(false);
 
   const {
     control,
@@ -42,13 +51,48 @@ export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
 
   const passwordValue = useWatch({ control, name: "password" }) ?? "";
 
+  async function sendVerificationCode(email: string) {
+    const response = await fetch("/api/auth/signup/verification", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!response.ok) {
+      const payload = (await response.json()) as { error?: string };
+      throw new Error(payload.error ?? "Could not send the verification code");
+    }
+    setVerificationEmail(email);
+    setVerificationCode("");
+  }
+
+  async function resendVerificationCode() {
+    if (!verificationEmail) return;
+    setServerError(null);
+    setResending(true);
+    try {
+      await sendVerificationCode(verificationEmail);
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : "Could not send the verification code");
+    } finally {
+      setResending(false);
+    }
+  }
+
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
     try {
+      if (requiresEmailVerification && verificationEmail !== values.email) {
+        await sendVerificationCode(values.email);
+        return;
+      }
+      if (requiresEmailVerification && !/^\d{6}$/.test(verificationCode)) {
+        setServerError("Enter the 6-digit code from your email");
+        return;
+      }
       const response = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, ...(requiresEmailVerification ? { verificationCode } : {}) }),
       });
       const payload = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -119,6 +163,7 @@ export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
             autoComplete="email"
             placeholder="you@company.com"
             error={errors.email?.message}
+            readOnly={verificationEmail !== null}
             {...register("email")}
           />
 
@@ -143,10 +188,50 @@ export function SignUpForm({ embedded = false }: { embedded?: boolean }) {
             {...register("confirmPassword")}
           />
 
+          {verificationEmail && (
+            <div className="space-y-3">
+              <p role="status" className="break-words text-sm text-muted-foreground">
+                Enter the code sent to <strong>{verificationEmail}</strong>.
+              </p>
+              <AuthTextField
+                id={`${idPrefix}-verificationCode`}
+                label="Verification code"
+                icon={KeyRound}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={verificationCode}
+                onChange={(event) => setVerificationCode(event.target.value)}
+              />
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
+                <button
+                  type="button"
+                  className="hover:underline disabled:opacity-50"
+                  disabled={isSubmitting || resending}
+                  onClick={resendVerificationCode}
+                >
+                  {resending ? "Sending code…" : "Resend code"}
+                </button>
+                <button
+                  type="button"
+                  className="hover:underline disabled:opacity-50"
+                  disabled={isSubmitting || resending}
+                  onClick={() => {
+                    setVerificationEmail(null);
+                    setVerificationCode("");
+                    setServerError(null);
+                  }}
+                >
+                  Change email
+                </button>
+              </div>
+            </div>
+          )}
+
           <AuthSubmitButton
-            loading={isSubmitting}
-            loadingLabel="Creating account…"
-            label="Create account"
+            loading={isSubmitting || resending}
+            loadingLabel={requiresEmailVerification && !verificationEmail || resending ? "Sending code…" : "Creating account…"}
+            label={requiresEmailVerification && !verificationEmail ? "Send verification code" : "Create account"}
           />
 
           <p className="text-center text-sm text-muted-foreground">

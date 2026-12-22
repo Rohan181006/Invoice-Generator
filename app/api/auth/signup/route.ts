@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api/json";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { assertSameOrigin, clientIp } from "@/lib/auth/request-security";
-import { isEmailAllowedForDeployment } from "@/lib/env";
-import { AppError, ForbiddenError } from "@/lib/errors";
+import { isEmailAllowedForDeployment, isPrivateDeployment } from "@/lib/env";
+import { AppError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { signupSchema } from "@/schemas/auth";
+import { consumeSignupVerification } from "@/services/signup-verification.service";
 import { createTenantWithOwner } from "@/services/tenant.service";
 
 export async function POST(request: Request) {
@@ -44,7 +45,14 @@ export async function POST(request: Request) {
       throw new ForbiddenError("Sign-up is restricted to authorized company emails");
     }
 
-    await createTenantWithOwner(parsed.data);
+    const { verificationCode, ...signup } = parsed.data;
+    let emailVerified: Date | undefined;
+    if (isPrivateDeployment()) {
+      if (!verificationCode) throw new ValidationError("Verify your email before creating an account");
+      emailVerified = await consumeSignupVerification(signup.email, verificationCode);
+    }
+
+    await createTenantWithOwner(signup, { emailVerified });
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (error instanceof AppError) {

@@ -1,7 +1,7 @@
 import type { FilterQuery } from "mongoose";
 import { dashboardTag, invoicesTag, safeRevalidateTag } from "@/lib/cache/tags";
 import { connectToDatabase } from "@/lib/db/mongoose";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { toInvoiceDraft, toInvoiceParticularFormValue } from "@/lib/gst/invoice-mapper";
 import { toInvoiceDetail, toInvoiceSummary, type InvoiceDetail, type InvoiceSummary } from "@/lib/invoices/serialize";
 import { deleteCachedInvoicePdfs } from "@/lib/gridfs/files";
@@ -24,10 +24,9 @@ import {
   type PaymentStatus,
 } from "@/models/invoice.model";
 import { RecipientModel } from "@/models/recipient.model";
-import type { InvoiceFormValues, InvoiceParticularFormValue } from "@/schemas/invoice";
+import { invoiceDateSchema, type InvoiceFormValues, type InvoiceParticularFormValue } from "@/schemas/invoice";
 import { writeAuditLog } from "./audit.service";
 import { getCompanyProfile } from "./company.service";
-import { nextInvoiceNumber, resyncCounterForDate } from "./invoice-number.service";
 
 export type InvoiceListParams = {
   search?: string;
@@ -51,8 +50,6 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const DATE_INPUT_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
 function buildInvoiceFilter(
   ctx: TenantContext,
   params: InvoiceListParams,
@@ -69,10 +66,10 @@ function buildInvoiceFilter(
     base.recipientId = toObjectId(params.recipientId, "recipientId");
   }
   if (params.from || params.to) {
-    if (params.from && !DATE_INPUT_REGEX.test(params.from)) {
+    if (params.from && !invoiceDateSchema.safeParse(params.from).success) {
       throw new ValidationError("Invalid from date");
     }
-    if (params.to && !DATE_INPUT_REGEX.test(params.to)) {
+    if (params.to && !invoiceDateSchema.safeParse(params.to).success) {
       throw new ValidationError("Invalid to date");
     }
     const invoiceDate: { $gte?: Date; $lte?: Date } = {};
@@ -107,15 +104,15 @@ function invalidateInvoiceCaches(tenantId: string): void {
   safeRevalidateTag(invoicesTag(tenantId));
 }
 
-async function assertRecipientExists(ctx: TenantContext, recipientId: string): Promise<void> {
+async function assertRecipientExists(ctx: TenantContext, recipientId: string, allowArchived = false): Promise<void> {
   const recipient = await scopedFindById(
     RecipientModel,
     ctx,
     toObjectId(recipientId, "recipientId"),
   )
-    .select("_id")
+    .select("_id archivedAt")
     .lean();
-  if (!recipient) {
+  if (!recipient || (recipient.archivedAt && !allowArchived)) {
     throw new ValidationError("Recipient not found");
   }
 }
@@ -129,6 +126,10 @@ function isDuplicateKey(error: unknown): boolean {
   );
 }
 
+export function draftRevisionFilter(revision: number): FilterQuery<IInvoice> {
+  return revision === 0 ? { $or: [{ revision: 0 }, { revision: { $exists: false } }] } : { revision };
+}
+
 async function assertInvoiceNumberAvailable(
   ctx: TenantContext,
   invoiceNumber: string,
@@ -137,7 +138,6 @@ async function assertInvoiceNumberAvailable(
   const existing = await InvoiceModel.exists({
     tenantId: toObjectId(ctx.tenantId, "tenantId"),
     invoiceNumber,
-    isDeleted: false,
     ...(excludeInvoiceId ? { _id: { $ne: toObjectId(excludeInvoiceId, "invoiceId") } } : {}),
   });
   if (existing) {
@@ -156,22 +156,14 @@ export async function createDraft(
   ]);
   const draft = toInvoiceDraft(values, profile.address.stateCode);
 
-  let invoiceNumber = draft.invoiceNumber;
-  if (invoiceNumber) {
-    await assertInvoiceNumberAvailable(ctx, invoiceNumber);
-  } else {
-    const allocated = await nextInvoiceNumber(ctx, draft.invoiceDate, {
-      prefix: profile.invoicePrefix,
-      financialYearStartMonth: profile.financialYearStartMonth,
-    });
-    invoiceNumber = allocated.invoiceNumber;
+  if (draft.invoiceNumber) {
+    await assertInvoiceNumberAvailable(ctx, draft.invoiceNumber);
   }
 
   let invoice;
   try {
     invoice = await scopedCreate(InvoiceModel, ctx, {
       ...draft,
-      invoiceNumber,
       status: "DRAFT",
       paymentStatus: "UNPAID",
       createdBy: toObjectId(ctx.userId, "userId"),
@@ -199,13 +191,13 @@ export async function updateDraft(
   ctx: TenantContext,
   id: string,
   values: InvoiceFormValues,
+  expectedRevision?: number,
 ): Promise<InvoiceDetail> {
   await connectToDatabase();
-  const [existing, , profile] = await Promise.all([
+  const [existing, profile] = await Promise.all([
     scopedFindById(InvoiceModel, ctx, toObjectId(id, "invoiceId"))
-      .select("status isDeleted recipientId invoiceNumber")
+      .select("status isDeleted recipientId invoiceNumber revision")
       .lean(),
-    assertRecipientExists(ctx, values.recipientId),
     getCompanyProfile(ctx),
   ]);
   if (!existing || existing.isDeleted) {
@@ -214,26 +206,27 @@ export async function updateDraft(
   if (existing.status !== "DRAFT") {
     throw new ValidationError("Only draft invoices can be edited");
   }
-  const draft = toInvoiceDraft(values, profile.address.stateCode);
-
-  if (values.invoiceNumber !== undefined) {
-    const trimmed = values.invoiceNumber.trim();
-    if (!trimmed) {
-      throw new ValidationError("Invoice number is required");
-    }
-    await assertInvoiceNumberAvailable(ctx, trimmed, id);
-    draft.invoiceNumber = trimmed;
-  } else if (existing.invoiceNumber) {
-    draft.invoiceNumber = existing.invoiceNumber;
+  const revision = existing.revision ?? 0;
+  if (expectedRevision !== undefined && expectedRevision !== revision) {
+    throw new ConflictError("This draft changed in another tab. Reload it before saving.");
   }
+  const sameRecipient = existing.recipientId.toString() === values.recipientId;
+  await assertRecipientExists(ctx, values.recipientId, sameRecipient);
+  const draft = toInvoiceDraft(values, profile.address.stateCode);
+  if (!sameRecipient && values.recipientAddressOverride === undefined) draft.recipientAddressOverride = "";
+
+  if (draft.invoiceNumber && draft.invoiceNumber !== existing.invoiceNumber) {
+    await assertInvoiceNumberAvailable(ctx, draft.invoiceNumber, id);
+  }
+  const resetNumber = values.invoiceNumber === "";
 
   let invoice;
   try {
     invoice = await scopedFindOneAndUpdate(
       InvoiceModel,
       ctx,
-      { _id: toObjectId(id, "invoiceId"), status: "DRAFT", isDeleted: false },
-      { $set: draft },
+      { _id: toObjectId(id, "invoiceId"), status: "DRAFT", isDeleted: false, ...draftRevisionFilter(revision) },
+      { $set: draft, $inc: { revision: 1 }, ...(resetNumber ? { $unset: { invoiceNumber: 1 } } : {}) },
     ).lean();
   } catch (error) {
     if (isDuplicateKey(error)) {
@@ -243,7 +236,7 @@ export async function updateDraft(
   }
 
   if (!invoice) {
-    throw new NotFoundError("Invoice not found");
+    throw new ConflictError("This draft changed in another tab. Reload it before saving.");
   }
   invalidateInvoiceCaches(ctx.tenantId);
   return toInvoiceDetail(invoice);
@@ -253,22 +246,23 @@ export async function deleteInvoice(ctx: TenantContext, id: string): Promise<voi
   await connectToDatabase();
   const invoiceObjectId = toObjectId(id, "invoiceId");
   const existing = await scopedFindById(InvoiceModel, ctx, invoiceObjectId)
-    .select("invoiceDate isDeleted")
+    .select("status isDeleted")
     .lean();
 
   if (!existing || existing.isDeleted) {
     throw new NotFoundError("Invoice not found");
   }
 
-  const deleted = await scopedDeleteOne(InvoiceModel, ctx, { _id: invoiceObjectId });
+  if (existing.status !== "DRAFT") {
+    throw new ConflictError("Only drafts can be deleted. Cancel an issued invoice to keep its record.");
+  }
+  const deleted = await scopedDeleteOne(InvoiceModel, ctx, { _id: invoiceObjectId, status: "DRAFT", isDeleted: false });
   if (deleted.deletedCount === 0) {
-    throw new NotFoundError("Invoice not found");
+    throw new ConflictError("This draft changed. Reload the invoice before deleting it.");
   }
 
-  const profile = await getCompanyProfile(ctx);
   await Promise.all([
     deleteCachedInvoicePdfs(ctx, id),
-    resyncCounterForDate(ctx, existing.invoiceDate, profile.financialYearStartMonth),
     writeAuditLog({
       tenantId: ctx.tenantId,
       userId: ctx.userId,
@@ -328,6 +322,7 @@ export async function listInvoices(
 export async function getPreviousParticulars(
   ctx: TenantContext,
   recipientId: string,
+  excludeInvoiceId?: string,
 ): Promise<{ particulars: InvoiceParticularFormValue[]; placeOfSupplyStateCode?: string }> {
   await connectToDatabase();
   const previous = await scopedFind(
@@ -336,6 +331,7 @@ export async function getPreviousParticulars(
     {
       recipientId: toObjectId(recipientId, "recipientId"),
       isDeleted: false,
+      ...(excludeInvoiceId ? { _id: { $ne: toObjectId(excludeInvoiceId, "excludeInvoiceId") } } : {}),
     },
   )
     .select("particulars placeOfSupplyStateCode")

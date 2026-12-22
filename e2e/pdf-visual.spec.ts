@@ -36,6 +36,24 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
       password: "StrongPassword1!",
       uploadAssets: true,
     });
+    const logo = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 37;
+      canvas.height = 29;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#943f58";
+      context.fillRect(0, 0, 37, 29);
+      context.fillStyle = "#234275";
+      context.fillRect(17, 12, 20, 17);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    const upload = await page.request.post("/api/company/files?kind=logo", {
+      headers: { Origin: new URL(page.url()).origin },
+      multipart: {
+        file: { name: "pdf-logo.png", mimeType: "image/png", buffer: Buffer.from(logo, "base64") },
+      },
+    });
+    expect(upload.status()).toBe(201);
 
     const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
       name: "Global Importers <script>alert(1)</script>",
@@ -57,15 +75,17 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     // 1. Single/reference finalized invoice PDF
     const refPayload = buildReferenceInvoiceForm(recipient.id, {
       invoiceNumber: `INV/PDF1/${tag}`,
+      recipientName: "Global Importers <script>alert(1)</script>",
     });
     const inv1Res = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", refPayload);
     expect(inv1Res.status).toBe(201);
     const { invoice: inv1 } = inv1Res.json;
-    await apiPost(page, `/api/invoices/${inv1.id}/finalize`);
+    expect((await apiPost(page, `/api/invoices/${inv1.id}/finalize`)).status).toBe(200);
 
     const pdf1Res = await page.request.get(`/api/invoices/${inv1.id}/pdf`);
     expect(pdf1Res.status()).toBe(200);
-    const pdf1Parsed = await extractPdfTextPerPage(await pdf1Res.body());
+    const pdf1Buffer = await pdf1Res.body();
+    const pdf1Parsed = await extractPdfTextPerPage(pdf1Buffer);
     expect(pdf1Parsed.numPages).toBe(1);
     // A4 portrait ~ 595.28 x 841.89 pt
     expect(Math.abs(pdf1Parsed.pages[0]!.widthPt - 595.28)).toBeLessThan(3);
@@ -80,6 +100,22 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     expect(p1Text).toContain("₹");
     expect(p1Text).toContain("9,948.00");
     expect(p1Text).toContain("Rupees Nine Thousand Nine Hundred Forty Eight Only");
+
+    const documentTask = pdfjsLib.getDocument({ data: new Uint8Array(pdf1Buffer) });
+    try {
+      const document = await documentTask.promise;
+      const operations = await (await document.getPage(1)).getOperatorList();
+      const images = operations.fnArray.flatMap((operation, index) =>
+        operation === pdfjsLib.OPS.paintImageXObject ? [operations.argsArray[index].slice(1, 3)] : [],
+      );
+      expect(images).toContainEqual([37, 29]);
+    } finally {
+      await documentTask.destroy();
+    }
+
+    const cachedPdf = await page.request.get(`/api/invoices/${inv1.id}/pdf`);
+    expect(cachedPdf.headers()["x-pdf-cache"]).toBe("HIT");
+    expect(await cachedPdf.body()).toEqual(pdf1Buffer);
 
     // Verify /invoices/[id]/print escapes XSS without alert firing & images load cleanly
     let alertTriggered = false;
@@ -129,7 +165,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     });
     expect(inv40Res.status).toBe(201);
     const { invoice: inv40 } = inv40Res.json;
-    await apiPost(page, `/api/invoices/${inv40.id}/finalize`);
+    expect((await apiPost(page, `/api/invoices/${inv40.id}/finalize`)).status).toBe(200);
 
     const pdf40Res = await page.request.get(`/api/invoices/${inv40.id}/pdf`);
     expect(pdf40Res.status()).toBe(200);
@@ -161,7 +197,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     });
     expect(inv15Res.status).toBe(201);
     const { invoice: inv15 } = inv15Res.json;
-    await apiPost(page, `/api/invoices/${inv15.id}/finalize`);
+    expect((await apiPost(page, `/api/invoices/${inv15.id}/finalize`)).status).toBe(200);
 
     const pdf15Res = await page.request.get(`/api/invoices/${inv15.id}/pdf`);
     expect(pdf15Res.status()).toBe(200);

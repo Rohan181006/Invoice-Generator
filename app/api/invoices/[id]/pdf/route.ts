@@ -5,6 +5,7 @@ import { connectToDatabase } from "@/lib/db/mongoose";
 import { NotFoundError, ServiceUnavailableError } from "@/lib/errors";
 import { getCachedInvoicePdf, saveCachedInvoicePdf } from "@/lib/gridfs/files";
 import { renderInvoicePdfFromUrl } from "@/lib/pdf/browser";
+import { buildPdfRenderUrl } from "@/lib/pdf/origin";
 import { signPdfRenderToken } from "@/lib/pdf/token";
 import { ServerTimingCollector } from "@/lib/perf/timing";
 import { getTenantContext } from "@/lib/tenancy/context";
@@ -14,6 +15,8 @@ import { getInvoicePrintModel } from "@/services/invoice-print.service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const RENDER_VERSION = "pdf-v3";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -29,7 +32,7 @@ function isBrowserMissing(error: unknown): boolean {
   );
 }
 
-export async function GET(request: NextRequest, { params }: RouteContext) {
+export async function GET(_request: NextRequest, { params }: RouteContext) {
   const timing = new ServerTimingCollector();
   try {
     const ctx = await timing.measure("auth", () => getTenantContext());
@@ -38,7 +41,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     await connectToDatabase();
     const meta = await timing.measure("db_meta", () =>
       scopedFindById(InvoiceModel, ctx, toObjectId(id, "invoiceId"))
-        .select("status updatedAt invoiceNumber isDeleted")
+        .select("status updatedAt invoiceNumber isDeleted snapshotVersion")
         .lean(),
     );
 
@@ -46,8 +49,10 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       throw new NotFoundError("Invoice not found");
     }
 
-    const versionKey = `${meta.status}-${new Date(meta.updatedAt).getTime()}`;
-    if (meta.status === "FINAL") {
+    const versionKey = `${RENDER_VERSION}-${meta.status}-${new Date(meta.updatedAt).getTime()}`;
+    // Legacy documents may still resolve missing snapshot fields from the live profile.
+    const cacheable = meta.status === "FINAL" && Boolean(meta.snapshotVersion);
+    if (cacheable) {
       const cached = await timing.measure("cache_lookup", () =>
         getCachedInvoicePdf(ctx, id, versionKey),
       );
@@ -83,14 +88,13 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     const model = await timing.measure("db_print_model", () => getInvoicePrintModel(ctx, id));
     const token = signPdfRenderToken(ctx, id);
-    const renderUrl = new URL(`/pdf-render/${id}`, request.nextUrl.origin);
-    renderUrl.searchParams.set("token", token);
+    const renderUrl = buildPdfRenderUrl(id, token);
 
     const pdf = await timing.measure("pdf_render", () =>
       renderInvoicePdfFromUrl(renderUrl.toString()),
     );
 
-    if (model.status === "FINAL") {
+    if (cacheable && model.status === "FINAL") {
       await timing.measure("cache_save", () =>
         saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
       );
@@ -101,7 +105,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       headers: {
         "Content-Type": "application/pdf",
         "Content-Disposition": `inline; filename="${safeFilename(model.invoiceNumber)}.pdf"`,
-        "Cache-Control": model.status === "FINAL" ? "private, max-age=300" : "private, no-store",
+        "Cache-Control": cacheable ? "private, max-age=300" : "private, no-store",
         "X-PDF-Cache": "MISS",
         "Server-Timing": timing.toHeaderValue(),
       },

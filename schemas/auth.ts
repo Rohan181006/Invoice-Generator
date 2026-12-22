@@ -31,10 +31,13 @@ const baseSignupFields = {
   password: strongPasswordSchema,
 };
 
+const verificationCodeSchema = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit verification code");
+
 export const signupSchema = z
   .object({
     ...baseSignupFields,
     confirmPassword: z.string().optional(),
+    verificationCode: verificationCodeSchema.optional(),
   })
   .refine(
     (data) => data.confirmPassword === undefined || data.password === data.confirmPassword,
@@ -60,10 +63,7 @@ export const forgotPasswordSchema = z.object({
 
 export const verifyCodeSchema = z.object({
   email: emailSchema,
-  code: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, "Enter the 6-digit verification code"),
+  code: verificationCodeSchema,
 });
 
 export const resetPasswordSchema = z

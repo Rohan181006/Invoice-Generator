@@ -27,6 +27,9 @@ export interface IPrivacyJob {
   filename?: string;
   expiresAt?: Date;
   scheduledFor?: Date;
+  deletionTarget?: string;
+  claimId?: string;
+  leaseUntil?: Date;
   completedAt?: Date;
   requestedByIp: string;
   errorMessage?: string;
@@ -44,6 +47,9 @@ const privacyJobSchema = new Schema<IPrivacyJob>(
     filename: { type: String, default: "" },
     expiresAt: { type: Date },
     scheduledFor: { type: Date },
+    deletionTarget: { type: String },
+    claimId: { type: String },
+    leaseUntil: { type: Date },
     completedAt: { type: Date },
     requestedByIp: { type: String, default: "unknown" },
     errorMessage: { type: String, default: "" },
@@ -54,6 +60,8 @@ const privacyJobSchema = new Schema<IPrivacyJob>(
 privacyJobSchema.index({ userId: 1, createdAt: -1 });
 privacyJobSchema.index({ tenantId: 1, createdAt: -1 });
 privacyJobSchema.index({ status: 1, scheduledFor: 1 });
+privacyJobSchema.index({ status: 1, leaseUntil: 1 });
+privacyJobSchema.index({ deletionTarget: 1 }, { unique: true, sparse: true });
 privacyJobSchema.index({ expiresAt: 1 });
 
 export const PrivacyJobModel =

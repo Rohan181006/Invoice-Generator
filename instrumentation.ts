@@ -5,11 +5,11 @@ export async function register() {
         const { validateServerEnv } = await import("@/lib/env");
         validateServerEnv();
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        console.error("[startup:env]", msg);
-        if (process.env.STRICT_STARTUP_ENV === "1") {
+        if (process.env.NODE_ENV === "production" || process.env.STRICT_STARTUP_ENV === "1") {
           throw error;
         }
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error("[startup:env]", msg);
       }
     }
     try {

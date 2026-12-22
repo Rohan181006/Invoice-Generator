@@ -71,7 +71,7 @@ export const getDashboardSummary = cache(
               },
             },
           ]),
-          scopedCount(RecipientModel, ctx, {}),
+          scopedCount(RecipientModel, ctx, { archivedAt: { $exists: false } }),
         ]);
 
         const facet = aggregateRows[0];

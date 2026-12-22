@@ -26,6 +26,7 @@ export type InvoiceSummary = {
 
 export type InvoiceDetail = {
   id: string;
+  revision: number;
   invoiceNumber: string;
   status: IInvoice["status"];
   paymentStatus: IInvoice["paymentStatus"];
@@ -54,6 +55,7 @@ export function toInvoiceSummary(invoice: IInvoice): InvoiceSummary {
 export function toInvoiceDetail(invoice: IInvoice): InvoiceDetail {
   return {
     id: invoice._id.toString(),
+    revision: invoice.revision ?? 0,
     invoiceNumber: invoice.invoiceNumber ?? "",
     status: invoice.status,
     paymentStatus: invoice.paymentStatus,

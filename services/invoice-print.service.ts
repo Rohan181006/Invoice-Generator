@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   GstType,
   IBankSnapshot,
@@ -19,7 +20,7 @@ import type { CompanyProfileValues } from "@/schemas/tenant";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { InvoiceModel } from "@/models/invoice.model";
 import { RecipientModel } from "@/models/recipient.model";
-import { getCompanyProfile } from "./company.service";
+import { getCompanyProfile, getCurrentCompanyProfile } from "./company.service";
 import { getInvoiceDocument } from "./invoice.service";
 import { getRecipient } from "./recipient.service";
 
@@ -110,12 +111,19 @@ export async function buildInvoiceSnapshots(
       phone: detail.phone,
     };
   }
+  if (!invoice.recipientSnapshot) {
+    recipientSnapshot = {
+      ...recipientSnapshot,
+      name: invoice.recipientName,
+      gstin: invoice.recipientGstin,
+      addressText: invoice.recipientAddressOverride || undefined,
+    };
+  }
 
   return {
     issuerSnapshot,
     recipientSnapshot,
-    bankSnapshot:
-      (invoice.bankSnapshot as IBankSnapshot | undefined) ?? bankFromProfile(profile),
+    bankSnapshot: invoice.snapshotVersion ? invoice.bankSnapshot : invoice.bankSnapshot ?? bankFromProfile(profile),
   };
 }
 
@@ -125,12 +133,12 @@ async function buildSinglePrintModel(
   profile: CompanyProfileValues,
   prefetchedRecipient?: IRecipientSnapshot,
 ): Promise<InvoicePrintModel> {
-  const { issuerSnapshot, recipientSnapshot, bankSnapshot } = await buildInvoiceSnapshots(
-    ctx,
-    invoice,
-    profile,
-    prefetchedRecipient,
-  );
+  const snapshots = await buildInvoiceSnapshots(ctx, invoice, profile, prefetchedRecipient);
+  return toPrintModel(invoice, profile, snapshots);
+}
+
+function toPrintModel(invoice: IInvoice, profile: CompanyProfileValues, snapshots: InvoiceSnapshots): InvoicePrintModel {
+  const { issuerSnapshot, recipientSnapshot, bankSnapshot } = snapshots;
 
   const baseTerms = invoice.terms || profile.defaultTerms || "";
   const legacyNotes = invoice.notes || (!invoice.terms ? profile.defaultNotes || "" : "");
@@ -159,10 +167,22 @@ async function buildSinglePrintModel(
     shipmentRows: invoice.shipmentRows,
     particulars: invoice.particulars,
     totals: invoice.totals,
-    terms: mergeNotesIntoTerms(baseTerms, legacyNotes),
+    terms: invoice.snapshotVersion ? invoice.termsSnapshot ?? "" : mergeNotesIntoTerms(baseTerms, legacyNotes),
     signatureEnabled: invoice.signatureEnabled,
-    accentColor: profile.accentColor,
+    accentColor: invoice.accentColorSnapshot ?? profile.accentColor,
   };
+}
+
+export async function buildInvoiceReview(ctx: TenantContext, invoice: IInvoice) {
+  const profile = await getCurrentCompanyProfile(ctx);
+  const snapshots = await buildInvoiceSnapshots(ctx, invoice, profile);
+  const model = toPrintModel(invoice, profile, snapshots);
+  const reviewKey = createHash("sha256").update(JSON.stringify({
+    model,
+    prefix: profile.invoicePrefix,
+    financialYearStartMonth: profile.financialYearStartMonth,
+  })).digest("hex");
+  return { revision: invoice.revision ?? 0, reviewKey, model, snapshots, profile };
 }
 
 export async function getInvoicePrintModel(

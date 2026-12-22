@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_SERVER } from "next/constants";
 import bundleAnalyzer from "@next/bundle-analyzer";
+import { validateServerEnv } from "./lib/env";
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
@@ -64,4 +66,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withBundleAnalyzer(nextConfig);
+export default function config(phase: string) {
+  if (phase === PHASE_PRODUCTION_SERVER) validateServerEnv();
+  return withBundleAnalyzer(nextConfig);
+}

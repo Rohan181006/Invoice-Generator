@@ -65,15 +65,33 @@ export type AuditLogListResult = {
 
 const DATE_INPUT_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function writeAuditLog(entry: AuditEntry): Promise<void> {
-  await AuditLogModel.create({
+export async function writeAuditLog(entry: AuditEntry, event?: { id: string; timestamp?: Date }): Promise<void> {
+  const document = {
     tenantId: entry.tenantId,
     userId: entry.userId,
     action: entry.action,
     entity: entry.entity,
     entityId: entry.entityId,
     metadata: entry.metadata ?? {},
-  });
+  };
+  if (!event) {
+    await AuditLogModel.create(document);
+    return;
+  }
+
+  const filter = { _id: toObjectId(event.id), tenantId: toObjectId(entry.tenantId, "tenantId") };
+  try {
+    await AuditLogModel.findOneAndUpdate(
+      filter,
+      { $setOnInsert: { ...document, timestamp: event.timestamp ?? new Date() } },
+      { upsert: true },
+    );
+  } catch (error) {
+    if (typeof error !== "object" || error === null || !("code" in error) || error.code !== 11000 ||
+        !(await AuditLogModel.exists(filter))) {
+      throw error;
+    }
+  }
 }
 
 export async function listAuditLogs(
