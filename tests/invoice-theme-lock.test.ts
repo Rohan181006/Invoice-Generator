@@ -17,13 +17,24 @@ describe(".invoice-theme-lock isolation", () => {
   });
 
   it("locks all invoice and app fallback CSS variables inside .invoice-theme-lock for both light and dark", () => {
-    const css = fs.readFileSync(path.join(root, "app/globals.css"), "utf8");
+    const css = fs.readFileSync(path.join(root, "app/invoice-print.css"), "utf8");
     expect(css).toContain(".invoice-theme-lock,");
     expect(css).toContain(".dark .invoice-theme-lock");
     expect(css).toContain("color-scheme: light;");
     expect(css).toContain("--invoice-accent: #1d4ed8;");
-    expect(css).toContain("--invoice-text: #111827;");
+    expect(css).toContain("--invoice-text: #0b1220;");
     expect(css).toContain("--invoice-surface: #ffffff;");
     expect(css).toContain("print-color-adjust: exact;");
+    expect(css).toContain("font-synthesis: none;");
+  });
+
+  it("keeps the heavy Inter scale on the invoice only", () => {
+    const css = fs.readFileSync(path.join(root, "app/invoice-print.css"), "utf8");
+    expect(css).toContain("--invoice-weight-normal: 600;");
+    expect(css).toContain("--invoice-weight-heading: 800;");
+    expect(css).toContain("--invoice-weight-title: 900;");
+    expect(css).toContain(".invoice-document .doc-table th {");
+    expect(css).toContain("color: #0b1220;");
+    expect(css).toContain("background: var(--invoice-table-header);");
   });
 });

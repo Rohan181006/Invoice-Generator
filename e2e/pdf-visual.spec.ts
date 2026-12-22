@@ -72,7 +72,9 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     expect(Math.abs(pdf1Parsed.pages[0]!.heightPt - 841.89)).toBeLessThan(3);
 
     const p1Text = pdf1Parsed.pages[0]!.text;
-    expect(p1Text).toContain(companyName);
+    // PDF text extraction may insert a space after a soft hyphen break.
+    const normalizeBreaks = (text: string) => text.replace(/-\s+/g, "-");
+    expect(normalizeBreaks(p1Text)).toContain(normalizeBreaks(companyName));
     expect(p1Text).toContain("Global Importers");
     expect(p1Text).toContain("<script>alert(1)</script>");
     expect(p1Text).toContain("₹");

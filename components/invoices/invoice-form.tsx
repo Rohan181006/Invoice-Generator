@@ -630,6 +630,10 @@ const InvoicePreviewPane = memo(function InvoicePreviewPane({
           <span>Print / PDF</span>
         </Button>
       </div>
+      <p className="no-print mb-3 text-xs text-muted-foreground">
+        In the print dialog, set Margins to None and untick Headers and footers if they still
+        appear.
+      </p>
       <div
         tabIndex={0}
         role="region"

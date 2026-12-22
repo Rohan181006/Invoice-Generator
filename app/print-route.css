@@ -1,0 +1,67 @@
+/* ============================================================================
+ * Invoice print route reset
+ *
+ * Imported only by the dedicated invoice print layout and the Playwright PDF
+ * render page. Gives the sheet a plain white A4 page and guarantees that the
+ * only thing that can reach paper is the invoice wrapper.
+ * ========================================================================== */
+
+@media print {
+  @page {
+    size: A4;
+    /* !important keeps this ahead of the app-wide @page rule in globals.css
+     * regardless of CSS chunk order. */
+    margin: 0 !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0b1220 !important;
+  }
+
+  body::before,
+  body::after {
+    display: none !important;
+  }
+
+  /* Allowlist: only the invoice wrapper may print. This also removes any
+   * platform-injected badge such as "Powered by Netlify", toasts, cookie
+   * banners, dialogs and anything else that is a direct body child. */
+  body > *:not(.invoice-print-root) {
+    display: none !important;
+  }
+
+  .invoice-print-root {
+    display: block !important;
+    position: static !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  .invoice-print-root .no-print,
+  .invoice-print-root [data-print-hide],
+  .invoice-print-root iframe {
+    display: none !important;
+  }
+
+  /* Defensive: no fixed/sticky chrome may pin itself over the sheet. */
+  .invoice-print-root .fixed,
+  .invoice-print-root .sticky {
+    display: none !important;
+  }
+
+  .invoice-print-root .invoice-document {
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+}
