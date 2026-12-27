@@ -1,4 +1,4 @@
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet, MongoMemoryServer } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { NextRequest } from "next/server";
 import { vi } from "vitest";
@@ -56,10 +56,12 @@ vi.mock("@/lib/auth/auth", () => ({
       : null,
 }));
 
-let mongoServer: MongoMemoryServer | null = null;
+let mongoServer: MongoMemoryServer | MongoMemoryReplSet | null = null;
 
-export async function startMemoryMongo(): Promise<void> {
-  mongoServer = await MongoMemoryServer.create();
+export async function startMemoryMongo(options?: { replicaSet?: boolean }): Promise<void> {
+  mongoServer = options?.replicaSet !== false
+    ? await MongoMemoryReplSet.create({ replSet: { count: 1 } })
+    : await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongoServer.getUri();
   process.env.AUTH_SECRET = "qa-integration-test-secret-32bytes-min";
   // Reset any cached connection from another file

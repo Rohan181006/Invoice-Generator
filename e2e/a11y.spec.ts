@@ -83,7 +83,7 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
       password: "StrongPassword1!",
     });
 
-    const recRes = await apiPost(page, "/api/recipients", {
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
       name: "A11y Client",
       address: {
         line1: "1 Street",
@@ -107,6 +107,8 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
       "/recipients",
       "/settings/company",
       "/tax-bill",
+      "/payments",
+      `/payments?recipientId=${encodeURIComponent(recRes.json.recipient.id)}`,
     ];
 
     for (const route of appRoutes) {

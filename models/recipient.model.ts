@@ -12,6 +12,7 @@ export interface IRecipient {
   email: string;
   phone: string;
   archivedAt?: Date;
+  paymentCreditRevision: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +26,7 @@ const recipientSchema = new Schema<IRecipient>(
     email: { type: String, default: "", trim: true, lowercase: true },
     phone: { type: String, default: "", trim: true },
     archivedAt: { type: Date },
+    paymentCreditRevision: { type: Number, default: 0, select: false },
   },
   { timestamps: true },
 );
@@ -34,7 +36,11 @@ recipientSchema.index({ tenantId: 1, name: 1 });
 recipientSchema.index({ tenantId: 1, createdAt: -1 });
 
 const existingRecipientModel = models.Recipient as Model<IRecipient> | undefined;
-if (existingRecipientModel && !existingRecipientModel.schema.path("archivedAt")) {
+if (
+  existingRecipientModel &&
+  (!existingRecipientModel.schema.path("archivedAt") ||
+    !existingRecipientModel.schema.path("paymentCreditRevision"))
+) {
   delete models.Recipient;
 }
 

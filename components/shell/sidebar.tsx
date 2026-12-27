@@ -3,6 +3,7 @@
 import {
   BarChart3,
   ChevronDown,
+  CreditCard,
   FileText,
   HelpCircle,
   LayoutGrid,
@@ -131,6 +132,12 @@ export function Sidebar({
       href: "/invoices",
       icon: FileText,
       active: pathname.startsWith("/invoices"),
+    },
+    {
+      label: "Payments",
+      href: "/payments",
+      icon: CreditCard,
+      active: pathname.startsWith("/payments"),
     },
     {
       label: "Recipients",

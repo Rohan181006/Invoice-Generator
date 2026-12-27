@@ -131,6 +131,8 @@ export interface IInvoice {
   finalizedBy?: Types.ObjectId;
   finalizationReviewKey?: string;
   finalizationAuditPending?: boolean;
+  paymentMigrationState?: "PENDING" | "MIGRATED" | "EXCEPTION";
+  paymentMigrationError?: string;
   cancelledAt?: Date;
   cancellationReason: string;
   createdBy: Types.ObjectId;
@@ -276,6 +278,8 @@ const invoiceSchema = new Schema<IInvoice>(
     finalizedBy: { type: Schema.Types.ObjectId, ref: "User" },
     finalizationReviewKey: { type: String },
     finalizationAuditPending: { type: Boolean },
+    paymentMigrationState: { type: String, enum: ["PENDING", "MIGRATED", "EXCEPTION"] },
+    paymentMigrationError: { type: String, default: "" },
     cancelledAt: { type: Date },
     cancellationReason: { type: String, default: "", trim: true },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },

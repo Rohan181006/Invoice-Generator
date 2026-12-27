@@ -5,7 +5,7 @@ import net from "node:net";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 const ROOT = process.cwd();
 const APP_PORT = Number(process.env.E2E_PORT || 3299);
@@ -369,7 +369,7 @@ async function waitForHealth() {
 }
 
 async function main() {
-  const mongod = await MongoMemoryServer.create();
+  const mongod = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const mongoUri = mongod.getUri("invoice-e2e");
   await mongoose.connect(mongoUri);
 
