@@ -109,14 +109,14 @@ Use existing file and service conventions where they differ from this map. Add a
 - Modify: `schemas/invoice.ts` only if date/value validation needs adjustment.
 - Tests: `tests/unit/shipment-labels.test.ts`, `e2e/workspace-features.spec.ts`, auth e2e, `e2e/pdf-visual.spec.ts`, and accessibility checks.
 
-- [ ] Add a failing test for all exact labels and for each number/date value surviving form submission and PDF rendering.
-- [ ] Keep Shipment & GST details as phase two. Keep existing stored properties `beSbNo`, `beSbDate`, `description`, `dutyRupees`, `assessableValueRupees`, `packages`, `weight`, `hawbNo`, `hawbDate`, `mawbNo`, and `mawbDate`.
-- [ ] Render labels exactly as `BE Number`, `BE Date`, `Shipment Description`, `Duty`, `Assessable Value`, `Packages`, `Weight`, `HWAB No.`, `HWAB Date`, `MWAB No.`, and `MWAB Date`.
-- [ ] Match approved Figma grouping and responsive behavior. Keep optional field behavior unchanged unless validation tests show a required field contract.
-- [ ] Preserve Google sign-in in auth UI. Match applicable invoice-editor, company-settings, A4, and shell frames without changing unrelated product behavior.
-- [ ] Match the Figma A4 filled-page, repeated-header, and no-monogram states in browser/PDF output. Keep text extraction and invoice values intact.
-- [ ] Run shipment unit, invoice/auth e2e, PDF, and accessibility tests.
-- [ ] Commit: `feat: update shipment details UI and invoice labels`.
+- [x] Add a failing test for all exact labels and for each number/date value surviving form submission and PDF rendering.
+- [x] Keep Shipment & GST details as phase two. Keep existing stored properties `beSbNo`, `beSbDate`, `description`, `dutyRupees`, `assessableValueRupees`, `packages`, `weight`, `hawbNo`, `hawbDate`, `mawbNo`, and `mawbDate`.
+- [x] Render labels exactly as `BE Number`, `BE Date`, `Shipment Description`, `Duty`, `Assessable Value`, `Packages`, `Weight`, `HWAB No.`, `HWAB Date`, `MWAB No.`, and `MWAB Date`.
+- [x] Match approved Figma grouping and responsive behavior. Keep optional field behavior unchanged unless validation tests show a required field contract.
+- [x] Preserve Google sign-in in auth UI. Match applicable invoice-editor, company-settings, A4, and shell frames without changing unrelated product behavior.
+- [x] Match the Figma A4 filled-page, repeated-header, and no-monogram states in browser/PDF output. Keep text extraction and invoice values intact.
+- [x] Run shipment unit, invoice/auth e2e, PDF, and accessibility tests.
+- [x] Commit: `feat: update shipment details UI and invoice labels`.
 
 ### Task 4: Add recipient-first multi-invoice Payments workspace
 

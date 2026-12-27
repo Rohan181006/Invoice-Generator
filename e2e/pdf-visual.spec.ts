@@ -100,6 +100,28 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     expect(p1Text).toContain("₹");
     expect(p1Text).toContain("9,948.00");
     expect(p1Text).toContain("Rupees Nine Thousand Nine Hundred Forty Eight Only");
+    const shipmentText = p1Text.toUpperCase();
+    for (const label of [
+      "BE NUMBER",
+      "BE DATE",
+      "SHIPMENT DESCRIPTION",
+      "DUTY",
+      "ASSESSABLE VALUE",
+      "PACKAGES",
+      "WEIGHT",
+      "HWAB NO.",
+      "HWAB DATE",
+      "MWAB NO.",
+      "MWAB DATE",
+    ]) {
+      expect(shipmentText).toContain(label);
+    }
+    expect(p1Text).toContain("5279533");
+    expect(p1Text).toContain("24 Nov 2026");
+    expect(p1Text).toContain("AL Frame");
+    expect(p1Text).toContain("9,591.00");
+    expect(p1Text).toContain("19,573.00");
+    expect(p1Text).toContain("61858660862");
 
     const documentTask = pdfjsLib.getDocument({ data: new Uint8Array(pdf1Buffer) });
     try {

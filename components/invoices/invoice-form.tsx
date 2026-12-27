@@ -44,6 +44,7 @@ import { Switch } from "@/components/ui/switch";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
 import { jurisdictionSentence } from "@/lib/company/jurisdiction";
 import { determineGstType, type GstType } from "@/lib/gst/calculate";
+import { SHIPMENT_FIELD_LABELS } from "@/lib/invoices/shipment-labels";
 import {
   calculateFromForm,
   mergeNotesIntoTerms,
@@ -1477,39 +1478,63 @@ export function InvoiceForm(props: Props) {
                       key={field.fieldId}
                       className="grid gap-3 rounded-[12px] border border-border bg-panel p-4 sm:grid-cols-2"
                     >
-                      <Field name={`shipmentRows.${index}.beSbNo`} label="BE/SB no." />
-                      <Field name={`shipmentRows.${index}.beSbDate`} label="BE/SB date" type="date" />
+                      <Field
+                        name={`shipmentRows.${index}.beSbNo`}
+                        label={SHIPMENT_FIELD_LABELS.beSbNo}
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.beSbDate`}
+                        label={SHIPMENT_FIELD_LABELS.beSbDate}
+                        type="date"
+                      />
                       <div className="sm:col-span-2">
-                        <Field name={`shipmentRows.${index}.description`} label="Description" />
+                        <Field
+                          name={`shipmentRows.${index}.description`}
+                          label={SHIPMENT_FIELD_LABELS.description}
+                        />
                       </div>
                       <Field
                         name={`shipmentRows.${index}.dutyRupees`}
-                        label="Duty (Rs)"
+                        label={SHIPMENT_FIELD_LABELS.dutyRupees}
                         type="number"
                         step="0.01"
                       />
                       <Field
                         name={`shipmentRows.${index}.assessableValueRupees`}
-                        label="Assessable value (Rs)"
+                        label={SHIPMENT_FIELD_LABELS.assessableValueRupees}
                         type="number"
                         step="0.01"
                       />
                       <Field
                         name={`shipmentRows.${index}.packages`}
-                        label="Packages"
+                        label={SHIPMENT_FIELD_LABELS.packages}
                         type="number"
                         step="1"
                       />
                       <Field
                         name={`shipmentRows.${index}.weight`}
-                        label="Weight"
+                        label={SHIPMENT_FIELD_LABELS.weight}
                         type="number"
                         step="0.001"
                       />
-                      <Field name={`shipmentRows.${index}.hawbNo`} label="HAWB no." />
-                      <Field name={`shipmentRows.${index}.hawbDate`} label="HAWB date" type="date" />
-                      <Field name={`shipmentRows.${index}.mawbNo`} label="MAWB no." />
-                      <Field name={`shipmentRows.${index}.mawbDate`} label="MAWB date" type="date" />
+                      <Field
+                        name={`shipmentRows.${index}.hawbNo`}
+                        label={SHIPMENT_FIELD_LABELS.hawbNo}
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.hawbDate`}
+                        label={SHIPMENT_FIELD_LABELS.hawbDate}
+                        type="date"
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.mawbNo`}
+                        label={SHIPMENT_FIELD_LABELS.mawbNo}
+                      />
+                      <Field
+                        name={`shipmentRows.${index}.mawbDate`}
+                        label={SHIPMENT_FIELD_LABELS.mawbDate}
+                        type="date"
+                      />
                       <div className="flex gap-2 sm:col-span-2">
                         <Button
                           type="button"

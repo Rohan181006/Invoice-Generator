@@ -88,6 +88,11 @@ describe("invoice draft mapping", () => {
     expect(draft.shipmentRows[0]).toMatchObject({
       beSbNo: "5279533",
       beSbDate: "2026-11-29",
+      description: "AL Frame",
+      duty: 10000,
+      assessableValue: 20000,
+      packages: 1,
+      weight: 84,
       hawbNo: "H123",
       hawbDate: "2026-11-28",
       mawbNo: "61858660862",
@@ -119,8 +124,16 @@ describe("invoice draft mapping", () => {
     );
     expect(roundTrip.notes).toBe("");
     expect(roundTrip.shipmentRows[0]).toMatchObject({
+      beSbNo: "5279533",
       beSbDate: "2026-11-29",
+      description: "AL Frame",
+      dutyRupees: 100,
+      assessableValueRupees: 200,
+      packages: 1,
+      weight: 84,
+      hawbNo: "H123",
       hawbDate: "2026-11-28",
+      mawbNo: "61858660862",
       mawbDate: "2026-11-27",
     });
   });

@@ -3,6 +3,7 @@ import { memo, type CSSProperties } from "react";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
 import { jurisdictionSentence, termsWithoutJurisdiction } from "@/lib/company/jurisdiction";
 import { bpsToPercent, formatINR } from "@/lib/gst/money";
+import { SHIPMENT_FIELD_LABELS } from "@/lib/invoices/shipment-labels";
 import type { IAddress } from "@/models/tenant.model";
 import type { InvoicePrintModel } from "@/services/invoice-print.service";
 
@@ -34,17 +35,6 @@ function formatDisplayDate(isoDate: string): string {
     return isoDate;
   }
   return `${day} ${month} ${year}`;
-}
-
-function companyInitials(name: string): string {
-  const [firstWord, secondWord] = name.trim().split(/\s+/).filter(Boolean);
-  if (!firstWord) {
-    return "IN";
-  }
-  if (!secondWord) {
-    return firstWord.slice(0, 2).toUpperCase();
-  }
-  return `${firstWord[0] ?? ""}${secondWord[0] ?? ""}`.toUpperCase();
 }
 
 function CompactAddress({ address }: { address: IAddress }) {
@@ -138,11 +128,7 @@ export const InvoiceDocument = memo(function InvoiceDocument({
               className="rounded-lg object-contain"
               unoptimized
             />
-          ) : (
-            <div className="doc-monogram" aria-hidden="true">
-              {companyInitials(model.issuer.name)}
-            </div>
-          )}
+          ) : null}
           <div>
             <h1 className="doc-company-name doc-ink-strong text-[16pt] font-bold leading-tight">
               {model.issuer.name}
@@ -207,14 +193,23 @@ export const InvoiceDocument = memo(function InvoiceDocument({
         <table className="doc-table doc-shipment">
           <thead>
             <tr>
-              <th>BE / SB no.</th>
-              <th>Description</th>
-              <th className="text-right">Duty</th>
-              <th className="text-right">Assessable value</th>
-              <th className="text-right">Pkgs</th>
-              <th className="text-right">Weight</th>
-              <th>HAWB no.</th>
-              <th>MAWB no.</th>
+              <th>
+                <div>{SHIPMENT_FIELD_LABELS.beSbNo}</div>
+                <div>{SHIPMENT_FIELD_LABELS.beSbDate}</div>
+              </th>
+              <th>{SHIPMENT_FIELD_LABELS.description}</th>
+              <th className="text-right">{SHIPMENT_FIELD_LABELS.dutyRupees}</th>
+              <th className="text-right">{SHIPMENT_FIELD_LABELS.assessableValueRupees}</th>
+              <th className="text-right">{SHIPMENT_FIELD_LABELS.packages}</th>
+              <th className="text-right">{SHIPMENT_FIELD_LABELS.weight}</th>
+              <th>
+                <div>{SHIPMENT_FIELD_LABELS.hawbNo}</div>
+                <div>{SHIPMENT_FIELD_LABELS.hawbDate}</div>
+              </th>
+              <th>
+                <div>{SHIPMENT_FIELD_LABELS.mawbNo}</div>
+                <div>{SHIPMENT_FIELD_LABELS.mawbDate}</div>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -222,11 +217,9 @@ export const InvoiceDocument = memo(function InvoiceDocument({
               <tr key={row._id.toString()}>
                 <td>
                   <div className="doc-ink-strong font-medium">{row.beSbNo || "—"}</div>
-                  {row.beSbDate && (
-                    <div className="doc-ink-subtle text-[7.5pt]">
-                      {formatDisplayDate(row.beSbDate)}
-                    </div>
-                  )}
+                  <div className="doc-ink-subtle text-[7.5pt]">
+                    {row.beSbDate ? formatDisplayDate(row.beSbDate) : "—"}
+                  </div>
                 </td>
                 <td>{row.description || "—"}</td>
                 <td className="text-right whitespace-nowrap">{formatINR(row.duty)}</td>
@@ -235,19 +228,15 @@ export const InvoiceDocument = memo(function InvoiceDocument({
                 <td className="text-right">{row.weight}</td>
                 <td>
                   <div>{row.hawbNo || "—"}</div>
-                  {row.hawbDate && (
-                    <div className="doc-ink-subtle text-[7.5pt]">
-                      {formatDisplayDate(row.hawbDate)}
-                    </div>
-                  )}
+                  <div className="doc-ink-subtle text-[7.5pt]">
+                    {row.hawbDate ? formatDisplayDate(row.hawbDate) : "—"}
+                  </div>
                 </td>
                 <td>
                   <div>{row.mawbNo || "—"}</div>
-                  {row.mawbDate && (
-                    <div className="doc-ink-subtle text-[7.5pt]">
-                      {formatDisplayDate(row.mawbDate)}
-                    </div>
-                  )}
+                  <div className="doc-ink-subtle text-[7.5pt]">
+                    {row.mawbDate ? formatDisplayDate(row.mawbDate) : "—"}
+                  </div>
                 </td>
               </tr>
             ))}
