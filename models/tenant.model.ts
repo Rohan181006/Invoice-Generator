@@ -1,4 +1,4 @@
-import { Schema, model, models, type Model } from "mongoose";
+import { Schema, model, models, type Model, type Types } from "mongoose";
 import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
 import { HEX_COLOR_REGEX } from "@/schemas/common";
 
@@ -46,6 +46,8 @@ export interface ITenant {
   invoiceNumberSetupCompleted?: boolean;
   invoiceNumberSetupLastNumber?: number;
   invoiceNumberSetupFinancialYear?: string;
+  activeDriveConnectionId?: Types.ObjectId;
+  driveAuthorizedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -108,9 +110,19 @@ const tenantSchema = new Schema<ITenant>(
     invoiceNumberSetupCompleted: { type: Boolean, default: false },
     invoiceNumberSetupLastNumber: { type: Number, default: 0, min: 0 },
     invoiceNumberSetupFinancialYear: { type: String, default: "" },
+    activeDriveConnectionId: { type: Schema.Types.ObjectId, ref: "DriveConnection" },
+    driveAuthorizedAt: { type: Date },
   },
   { timestamps: true },
 );
+
+const existingTenantModel = models.Tenant as Model<ITenant> | undefined;
+if (
+  existingTenantModel &&
+  !existingTenantModel.schema.path("activeDriveConnectionId")
+) {
+  delete models.Tenant;
+}
 
 export const TenantModel =
   (models.Tenant as Model<ITenant> | undefined) ?? model<ITenant>("Tenant", tenantSchema);
