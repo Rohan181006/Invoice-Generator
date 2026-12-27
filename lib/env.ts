@@ -45,6 +45,10 @@ const serverEnvSchema = z.object({
     .optional(),
   AUTH_GOOGLE_ID: z.string().trim().optional(),
   AUTH_GOOGLE_SECRET: z.string().trim().optional(),
+  GOOGLE_DRIVE_CLIENT_ID: z.string().trim().optional(),
+  GOOGLE_DRIVE_CLIENT_SECRET: z.string().trim().optional(),
+  GOOGLE_DRIVE_REDIRECT_URI: z.string().trim().url("GOOGLE_DRIVE_REDIRECT_URI must be a valid URL").optional(),
+  GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: z.string().trim().optional(),
   SMTP_HOST: z.string().trim().optional(),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
   SMTP_USER: z.string().trim().optional(),
@@ -116,6 +120,10 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL?.trim() || undefined,
     AUTH_GOOGLE_ID: env.AUTH_GOOGLE_ID,
     AUTH_GOOGLE_SECRET: env.AUTH_GOOGLE_SECRET,
+    GOOGLE_DRIVE_CLIENT_ID: env.GOOGLE_DRIVE_CLIENT_ID,
+    GOOGLE_DRIVE_CLIENT_SECRET: env.GOOGLE_DRIVE_CLIENT_SECRET,
+    GOOGLE_DRIVE_REDIRECT_URI: env.GOOGLE_DRIVE_REDIRECT_URI?.trim() || undefined,
+    GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: env.GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY,
     SMTP_HOST: env.SMTP_HOST,
     SMTP_PORT: env.SMTP_PORT?.trim() || undefined,
     SMTP_USER: env.SMTP_USER,
@@ -137,6 +145,33 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     throw new Error(
       "Invalid server environment configuration:\n  - AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET must both be set when configuring Google OAuth",
     );
+  }
+
+  const driveValues = [
+    parsed.data.GOOGLE_DRIVE_CLIENT_ID,
+    parsed.data.GOOGLE_DRIVE_CLIENT_SECRET,
+    parsed.data.GOOGLE_DRIVE_REDIRECT_URI,
+    parsed.data.GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY,
+  ];
+  if (driveValues.some(Boolean) && !driveValues.every(Boolean)) {
+    throw new Error(
+      "Invalid server environment configuration:\n  - GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REDIRECT_URI, and GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY must all be set together",
+    );
+  }
+  if (driveValues.every(Boolean)) {
+    const key = parsed.data.GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY ?? "";
+    const decodedKey = Buffer.from(key, "base64");
+    const canonicalKey = decodedKey.toString("base64").replace(/=+$/, "");
+    if (
+      decodedKey.length !== 32 ||
+      canonicalKey !== key.replace(/=+$/, "") ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(key) ||
+      hasPlaceholderValue(key)
+    ) {
+      throw new Error(
+        "Invalid server environment configuration:\n  - GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key",
+      );
+    }
   }
 
   const smtpParts = [
