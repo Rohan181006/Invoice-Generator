@@ -160,6 +160,8 @@ async function uploadInvoicePdf(
         q: `appProperties has { key='invoiceStudioUploadKey' and value='${key}' } and trashed = false`,
         pageSize: 10,
         fields: "files(id)",
+      }, {
+        timeout: 15_000,
       });
       const remoteFileId = remote.data.files?.[0]?.id;
       if (remoteFileId) {
@@ -251,6 +253,8 @@ async function uploadInvoicePdf(
       q: `appProperties has { key='invoiceStudioUploadKey' and value='${key}' } and trashed = false`,
       pageSize: 10,
       fields: "files(id)",
+    }, {
+      timeout: 15_000,
     });
     let driveFileId = found.data.files?.[0]?.id ?? "";
     if (!driveFileId) {
@@ -268,6 +272,8 @@ async function uploadInvoicePdf(
         },
         media: { mimeType: "application/pdf", body: input.bytes },
         fields: "id",
+      }, {
+        timeout: 15_000,
       });
       driveFileId = created.data.id ?? "";
     }
