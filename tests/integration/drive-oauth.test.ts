@@ -5,28 +5,44 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ValidationError } from "@/lib/errors";
 import { startMemoryMongo, stopMemoryMongo, resetMemoryMongo } from "./setup";
 
-const provider = vi.hoisted(() => ({
-  generateAuthUrl: vi.fn((options: { state: string }) => `https://accounts.google.test/auth?state=${options.state}`),
-  getToken: vi.fn(),
-  setCredentials: vi.fn(),
-  getDriveAccountEmail: vi.fn(),
-  ensureInvoiceStudioFolder: vi.fn(),
-}));
+const provider = vi.hoisted(() => {
+  const state = { credentials: {} as Record<string, string> };
+  return {
+    state,
+    generateAuthUrl: vi.fn((options: { state: string }) => `https://accounts.google.test/auth?state=${options.state}`),
+    getToken: vi.fn(),
+    setCredentials: vi.fn((credentials: Record<string, string>) => {
+      state.credentials = credentials;
+    }),
+    revokeCredentials: vi.fn(),
+    getDriveAccountEmail: vi.fn(),
+    ensureInvoiceStudioFolder: vi.fn(),
+  };
+});
 
-vi.mock("@/lib/drive/client", () => ({
-  createDriveOAuthClient: () => ({
-    generateAuthUrl: provider.generateAuthUrl,
-    getToken: provider.getToken,
-    setCredentials: provider.setCredentials,
-  }),
-  getDriveAccountEmail: provider.getDriveAccountEmail,
-  ensureInvoiceStudioFolder: provider.ensureInvoiceStudioFolder,
-}));
+vi.mock("@/lib/drive/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/drive/client")>();
+  return {
+    ...actual,
+    createDriveOAuthClient: () => ({
+      generateAuthUrl: provider.generateAuthUrl,
+      getToken: provider.getToken,
+      setCredentials: provider.setCredentials,
+      revokeCredentials: provider.revokeCredentials,
+      credentials: provider.state.credentials,
+    }),
+    getDriveAccountEmail: provider.getDriveAccountEmail,
+    ensureInvoiceStudioFolder: provider.ensureInvoiceStudioFolder,
+  };
+});
 
 import {
   createDriveAuthorizationUrl,
+  disconnectDriveForTenant,
   exchangeDriveAuthorizationCode,
   getDriveConnectionStatus,
+  getDriveOAuthClientForTenant,
+  markDriveConnectionRequiresReauth,
 } from "@/lib/drive/oauth";
 import { DriveConnectionModel } from "@/models/drive-connection.model";
 import { DriveOAuthStateModel } from "@/models/drive-oauth-state.model";
@@ -54,7 +70,9 @@ describe("Drive OAuth service", () => {
     vi.stubEnv("GOOGLE_DRIVE_REDIRECT_URI", "http://localhost:3000/api/drive/oauth/callback");
     vi.stubEnv("GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY", encryptionKey);
     provider.getToken.mockReset();
-    provider.setCredentials.mockReset();
+    provider.setCredentials.mockClear();
+    provider.revokeCredentials.mockReset().mockResolvedValue(undefined);
+    provider.state.credentials = {};
     provider.getDriveAccountEmail.mockReset();
     provider.ensureInvoiceStudioFolder.mockReset();
     provider.getToken.mockResolvedValue({
@@ -108,12 +126,73 @@ describe("Drive OAuth service", () => {
 
     expect(connected).toMatchObject({ accountEmail: "drive-owner@example.com" });
     expect(await DriveOAuthStateModel.countDocuments({ tenantId, consumedAt: { $ne: null } })).toBe(1);
-    const saved = await DriveConnectionModel.findOne({ tenantId }).select("+encryptedRefreshToken").lean();
+    const saved = await DriveConnectionModel.findOne({ tenantId })
+      .select(
+        "+encryptedRefreshToken +encryptedRefreshToken.ciphertext +encryptedRefreshToken.iv +encryptedRefreshToken.authTag",
+      )
+      .lean();
     expect(saved?.encryptedRefreshToken.ciphertext).not.toBe("refresh-token-one");
+    expect(saved?.encryptedRefreshToken).toMatchObject({
+      iv: expect.any(String),
+      authTag: expect.any(String),
+    });
     expect((await getDriveConnectionStatus(tenantId)).accountEmail).toBe("drive-owner@example.com");
     await expect(
       exchangeDriveAuthorizationCode({ code: "auth-code", state, tenantId, userId }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("restores the tenant refresh token into a server-side Drive OAuth client", async () => {
+    const url = await createDriveAuthorizationUrl({ tenantId, userId, returnTo: "settings" });
+    await exchangeDriveAuthorizationCode({
+      code: "auth-code",
+      state: new URL(url).searchParams.get("state")!,
+      tenantId,
+      userId,
+    });
+
+    await getDriveOAuthClientForTenant(tenantId);
+
+    expect(provider.state.credentials).toEqual({ refresh_token: "refresh-token-one" });
+  });
+
+  it("marks reconnect-required state only on the matching tenant connection", async () => {
+    const url = await createDriveAuthorizationUrl({ tenantId, userId, returnTo: "settings" });
+    await exchangeDriveAuthorizationCode({
+      code: "auth-code",
+      state: new URL(url).searchParams.get("state")!,
+      tenantId,
+      userId,
+    });
+    const connection = await DriveConnectionModel.findOne({ tenantId }).lean();
+    expect(connection?.authStatus).toBe("CONNECTED");
+
+    await markDriveConnectionRequiresReauth(connection!._id.toString(), otherTenantId);
+    expect(
+      (await DriveConnectionModel.findOne({ _id: connection!._id, tenantId }).lean())?.authStatus,
+    ).toBe("CONNECTED");
+
+    await markDriveConnectionRequiresReauth(connection!._id.toString(), tenantId);
+    expect(
+      (await DriveConnectionModel.findOne({ _id: connection!._id, tenantId }).lean())?.authStatus,
+    ).toBe("REAUTH_REQUIRED");
+  });
+
+  it("disconnects locally even when Google credential revocation fails", async () => {
+    const url = await createDriveAuthorizationUrl({ tenantId, userId, returnTo: "settings" });
+    await exchangeDriveAuthorizationCode({
+      code: "auth-code",
+      state: new URL(url).searchParams.get("state")!,
+      tenantId,
+      userId,
+    });
+    provider.revokeCredentials.mockRejectedValueOnce(new Error("provider unavailable"));
+
+    await expect(disconnectDriveForTenant(tenantId)).resolves.toBeUndefined();
+
+    expect(provider.revokeCredentials).toHaveBeenCalledOnce();
+    expect(await DriveConnectionModel.countDocuments({ tenantId, isActive: true })).toBe(0);
+    expect(await getDriveConnectionStatus(tenantId)).toEqual({ connected: false });
   });
 
   it("rejects token exchange without a refresh token", async () => {

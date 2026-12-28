@@ -12,6 +12,7 @@ import { getTenantContext } from "@/lib/tenancy/context";
 import { scopedFindById, toObjectId } from "@/lib/tenancy/scope";
 import { InvoiceModel } from "@/models/invoice.model";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
+import { uploadInvoicePdfToDrive } from "@/lib/drive/invoice-pdfs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,26 @@ function isBrowserMissing(error: unknown): boolean {
     message.includes("Executable doesn't exist") ||
     message.includes("Please run the following command to download new browsers")
   );
+}
+
+async function uploadFinalizedPdfBestEffort(
+  tenantId: string,
+  invoiceId: string,
+  invoiceNumber: string,
+  versionKey: string,
+  bytes: Buffer,
+): Promise<void> {
+  try {
+    await uploadInvoicePdfToDrive({
+      tenantId,
+      invoiceId,
+      versionKey,
+      filename: `${safeFilename(invoiceNumber)}.pdf`,
+      bytes,
+    });
+  } catch {
+    // Google Drive is optional; local PDF delivery must remain successful.
+  }
 }
 
 export async function GET(_request: NextRequest, { params }: RouteContext) {
@@ -57,6 +78,13 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
         getCachedInvoicePdf(ctx, id, versionKey),
       );
       if (cached) {
+        await uploadFinalizedPdfBestEffort(
+          ctx.tenantId,
+          id,
+          meta.invoiceNumber ?? "invoice",
+          versionKey,
+          cached,
+        );
         return new NextResponse(new Uint8Array(cached), {
           status: 200,
           headers: {
@@ -100,9 +128,18 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       renderInvoicePdfFromUrl(renderUrl.toString()),
     );
 
-    if (cacheable && model.status === "FINAL") {
-      await timing.measure("cache_save", () =>
-        saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
+    if (model.status === "FINAL") {
+      if (cacheable) {
+        await timing.measure("cache_save", () =>
+          saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
+        );
+      }
+      await uploadFinalizedPdfBestEffort(
+        ctx.tenantId,
+        id,
+        model.invoiceNumber,
+        versionKey,
+        pdf,
       );
     }
 

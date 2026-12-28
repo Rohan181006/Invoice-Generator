@@ -10,6 +10,7 @@ export interface IDriveConnection {
   encryptedRefreshToken: EncryptedDriveRefreshToken;
   connectedBy: Types.ObjectId;
   isActive: boolean;
+  authStatus?: "CONNECTED" | "REAUTH_REQUIRED";
   connectedAt: Date;
   disconnectedAt?: Date;
   createdAt: Date;
@@ -32,6 +33,11 @@ const driveConnectionSchema = new Schema<IDriveConnection>(
     encryptedRefreshToken: { type: encryptedRefreshTokenSchema, required: true, select: false },
     connectedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     isActive: { type: Boolean, required: true, default: true },
+    authStatus: {
+      type: String,
+      enum: ["CONNECTED", "REAUTH_REQUIRED"],
+      default: "CONNECTED",
+    },
     connectedAt: { type: Date, required: true, default: () => new Date() },
     disconnectedAt: { type: Date },
   },

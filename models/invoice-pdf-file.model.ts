@@ -16,6 +16,8 @@ export interface IInvoicePdfFile {
   attemptCount: number;
   lastAttemptAt?: Date;
   nextAttemptAt?: Date;
+  lockToken?: string;
+  lockExpiresAt?: Date;
   lastError: string;
   uploadedAt?: Date;
   createdAt: Date;
@@ -33,6 +35,8 @@ const invoicePdfFileSchema = new Schema<IInvoicePdfFile>(
     attemptCount: { type: Number, required: true, min: 0, default: 0 },
     lastAttemptAt: { type: Date },
     nextAttemptAt: { type: Date },
+    lockToken: { type: String, select: false },
+    lockExpiresAt: { type: Date },
     lastError: { type: String, default: "" },
     uploadedAt: { type: Date },
   },

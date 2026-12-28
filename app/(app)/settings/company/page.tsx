@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { CompanyProfileForm } from "@/components/company/company-profile-form";
+import { DriveConnectionCard } from "@/components/settings/drive-connection-card";
 import { FormPageSkeleton } from "@/components/shell/page-skeletons";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
@@ -9,7 +10,13 @@ import { getCompanyProfile } from "@/services/company.service";
 async function CompanySettingsContent() {
   const ctx = await getTenantContext();
   const profile = await getCompanyProfile(ctx);
-  return <CompanyProfileForm initialProfile={profile} canEdit={hasRole(ctx.role, "ADMIN")} />;
+  const canManage = hasRole(ctx.role, "ADMIN");
+  return (
+    <>
+      <CompanyProfileForm initialProfile={profile} canEdit={canManage} />
+      <DriveConnectionCard canManage={canManage} />
+    </>
+  );
 }
 
 export default function CompanySettingsPage() {

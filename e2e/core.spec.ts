@@ -34,6 +34,68 @@ async function createRecipientViaUi(page: import("@playwright/test").Page, name:
 }
 
 test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => {
+  test("Google Drive settings show safe status and allow admin retry and disconnect", async ({ page }) => {
+    const tag = nextTag("drive-settings");
+    let driveStatus: {
+      connected: boolean;
+      accountEmail?: string;
+      connectedAt?: string;
+      authStatus?: string;
+      uploads: { pending: number; failed: number };
+    } = {
+      connected: true,
+      accountEmail: "drive-owner@example.com",
+      connectedAt: new Date().toISOString(),
+      authStatus: "CONNECTED",
+      uploads: { pending: 1, failed: 1 },
+    };
+    let retryCount = 0;
+    await page.route("**/api/drive/status", (route) => route.fulfill({ json: driveStatus }));
+    await page.route("**/api/drive/retry", async (route) => {
+      retryCount += 1;
+      await route.fulfill({
+        json: { attempted: 1, uploaded: 1, retryScheduled: 0, reconnectRequired: false },
+      });
+    });
+    await page.route("**/api/drive/disconnect", async (route) => {
+      driveStatus = { connected: false, uploads: { pending: 0, failed: 1 } };
+      await route.fulfill({ json: { disconnected: true } });
+    });
+
+    await signInSeededUserViaUi(page, {
+      companyName: `Drive settings ${tag}`,
+      name: "Drive Admin",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    await page.goto("/settings/company");
+
+    await expect(page.getByRole("heading", { name: "Google Drive" })).toBeVisible();
+    await expect(page.getByText("drive-owner@example.com")).toBeVisible();
+    await expect(page.getByText(/1 failed upload/)).toBeVisible();
+    await page.getByRole("button", { name: "Retry uploads" }).click();
+    await expect(page.getByText("Uploads retried. 1 uploaded.")).toBeVisible();
+    expect(retryCount).toBe(1);
+
+    await page.getByRole("button", { name: "Disconnect" }).click();
+    await expect(page.getByText("Google Drive is not connected.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Connect Google Drive" })).toHaveAttribute(
+      "href",
+      "/api/drive/oauth/start?returnTo=settings",
+    );
+    driveStatus = {
+      connected: true,
+      accountEmail: "drive-owner@example.com",
+      connectedAt: new Date().toISOString(),
+      authStatus: "REAUTH_REQUIRED",
+      uploads: { pending: 0, failed: 1 },
+    };
+    await page.reload();
+    await expect(page.getByText("Google Drive needs to be reconnected.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Reconnect Google Drive" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Disconnect" })).toHaveCount(0);
+  });
+
   test("sign up and onboarding immediately reflects company GSTIN and state code on /invoices/new without stale cache", async ({
     page,
   }) => {
