@@ -114,6 +114,11 @@ describe("tenant Drive invoice PDF uploads", () => {
         }),
         media: expect.objectContaining({ mimeType: "application/pdf" }),
       }),
+      { timeout: 15_000 },
+    );
+    expect(provider.list).toHaveBeenCalledWith(
+      expect.any(Object),
+      { timeout: 15_000 },
     );
     expect(
       await InvoicePdfFileModel.findOne({ tenantId, invoiceId, versionKey: "pdf-v3-FINAL-1000" })
