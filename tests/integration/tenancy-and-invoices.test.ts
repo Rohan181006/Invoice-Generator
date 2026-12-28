@@ -57,6 +57,7 @@ import { clearCompanyFile, setCompanyFile } from "@/services/company.service";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
 import { uploadTenantFile } from "@/lib/gridfs/files";
 import * as pdfBrowser from "@/lib/pdf/browser";
+import * as driveInvoicePdfs from "@/lib/drive/invoice-pdfs";
 import {
   buildReferenceInvoiceForm,
   VALID_COMPANY_FIXTURE,
@@ -608,6 +609,37 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
       expect(second.headers.get("X-PDF-Cache")).toBe("MISS");
     } finally {
       render.mockRestore();
+    }
+  });
+
+  it("returns finalized PDFs when Drive fails and attempts upload on cache miss and hit", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const url = `http://localhost:3000/api/invoices/${invoice.id}`;
+    expect((await finalizeInvoiceHandler(makeJsonRequest(`${url}/finalize`, "POST"), { params })).status).toBe(200);
+    const renderedPdf = Buffer.from("%PDF-1.7 drive-best-effort");
+    const render = vi.spyOn(pdfBrowser, "renderInvoicePdfFromUrl").mockResolvedValue(renderedPdf);
+    const upload = vi
+      .spyOn(driveInvoicePdfs, "uploadInvoicePdfToDrive")
+      .mockRejectedValue(new Error("Google Drive unavailable"));
+    try {
+      const first = await getInvoicePdfHandler(new NextRequest(`${url}/pdf`), { params });
+      expect(first.status).toBe(200);
+      expect(Buffer.from(await first.arrayBuffer())).toEqual(renderedPdf);
+
+      const second = await getInvoicePdfHandler(new NextRequest(`${url}/pdf`), { params });
+      expect(second.status).toBe(200);
+      expect(Buffer.from(await second.arrayBuffer())).toEqual(renderedPdf);
+      expect(render).toHaveBeenCalledOnce();
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(upload).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ tenantId: ctxA.tenantId, invoiceId: invoice.id, bytes: renderedPdf }),
+      );
+    } finally {
+      render.mockRestore();
+      upload.mockRestore();
     }
   });
 

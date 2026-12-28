@@ -17,7 +17,6 @@ test.describe("Legal pages, cookie banner, and Privacy settings", () => {
       "/security",
     ]) {
       await page.goto(route);
-      await page.waitForLoadState("networkidle");
       expect(new URL(page.url()).pathname).toBe(route);
       await expect(page.locator("h1")).toHaveCount(1);
 

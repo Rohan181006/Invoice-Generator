@@ -100,6 +100,7 @@ export async function exchangeDriveAuthorizationCode(input: {
     encryptedRefreshToken,
     connectedBy: state.userId,
     isActive: true,
+    authStatus: "CONNECTED",
     connectedAt: new Date(),
   });
 
@@ -117,7 +118,12 @@ export async function exchangeDriveAuthorizationCode(input: {
 
 export async function getDriveConnectionStatus(
   tenantId: string,
-): Promise<{ connected: boolean; accountEmail?: string; connectedAt?: string }> {
+): Promise<{
+  connected: boolean;
+  accountEmail?: string;
+  connectedAt?: string;
+  authStatus?: "CONNECTED" | "REAUTH_REQUIRED";
+}> {
   await connectToDatabase();
   const tenant = await TenantModel.findById(tenantId).select("activeDriveConnectionId").lean();
   if (!tenant?.activeDriveConnectionId) return { connected: false };
@@ -126,21 +132,100 @@ export async function getDriveConnectionStatus(
     tenantId,
     isActive: true,
   })
-    .select("accountEmail connectedAt")
+    .select("accountEmail connectedAt authStatus")
     .lean();
   if (!connection) return { connected: false };
   return {
     connected: true,
     accountEmail: connection.accountEmail,
     connectedAt: connection.connectedAt.toISOString(),
+    authStatus: connection.authStatus ?? "CONNECTED",
   };
+}
+
+export async function disconnectDriveForTenant(tenantId: string): Promise<void> {
+  await connectToDatabase();
+  const tenant = await TenantModel.findById(tenantId).select("activeDriveConnectionId").lean();
+  const connectionId = tenant?.activeDriveConnectionId?.toString();
+  if (!connectionId) return;
+
+  const connection = await DriveConnectionModel.findOne({
+    _id: connectionId,
+    tenantId,
+    isActive: true,
+  })
+    .select(
+      "+encryptedRefreshToken +encryptedRefreshToken.ciphertext +encryptedRefreshToken.iv +encryptedRefreshToken.authTag",
+    )
+    .lean();
+  if (!connection) {
+    await TenantModel.updateOne({ _id: tenantId }, { $unset: { activeDriveConnectionId: "" } });
+    return;
+  }
+
+  try {
+    const oauth = createDriveOAuthClient();
+    oauth.setCredentials({
+      refresh_token: decryptDriveRefreshToken(connection.encryptedRefreshToken, getEncryptionKey()),
+    });
+    await oauth.revokeCredentials();
+  } catch {
+    // Disconnect remains effective even when Google cannot revoke the credential.
+  }
+
+  await DriveConnectionModel.updateOne(
+    { _id: connection._id, tenantId, isActive: true },
+    {
+      $set: { isActive: false, disconnectedAt: new Date() },
+      $unset: { encryptedRefreshToken: "" },
+    },
+  );
+  await TenantModel.updateOne({ _id: tenantId }, { $unset: { activeDriveConnectionId: "" } });
 }
 
 export async function getDriveRefreshToken(connectionId: string, tenantId: string): Promise<string> {
   await connectToDatabase();
-  const connection = await DriveConnectionModel.findOne({ _id: connectionId, tenantId })
-    .select("+encryptedRefreshToken")
+  const connection = await DriveConnectionModel.findOne({ _id: connectionId, tenantId, isActive: true })
+    .select(
+      "+encryptedRefreshToken +encryptedRefreshToken.ciphertext +encryptedRefreshToken.iv +encryptedRefreshToken.authTag",
+    )
     .lean();
   if (!connection) throw new ConflictError("Drive connection is unavailable");
   return decryptDriveRefreshToken(connection.encryptedRefreshToken, getEncryptionKey());
+}
+
+export async function getDriveOAuthClientForTenant(
+  tenantId: string,
+): Promise<ReturnType<typeof createDriveOAuthClient>> {
+  await connectToDatabase();
+  const tenant = await TenantModel.findById(tenantId).select("activeDriveConnectionId").lean();
+  const connectionId = tenant?.activeDriveConnectionId?.toString();
+  if (!connectionId) throw new ConflictError("Drive connection is unavailable");
+
+  const connection = await DriveConnectionModel.findOne({
+    _id: connectionId,
+    tenantId,
+    isActive: true,
+  })
+    .select("authStatus")
+    .lean();
+  if (!connection) throw new ConflictError("Drive connection is unavailable");
+  if (connection.authStatus === "REAUTH_REQUIRED") {
+    throw new ConflictError("Drive authorization must be renewed");
+  }
+
+  const oauth = createDriveOAuthClient();
+  oauth.setCredentials({ refresh_token: await getDriveRefreshToken(connectionId, tenantId) });
+  return oauth;
+}
+
+export async function markDriveConnectionRequiresReauth(
+  connectionId: string,
+  tenantId: string,
+): Promise<void> {
+  await connectToDatabase();
+  await DriveConnectionModel.updateOne(
+    { _id: connectionId, tenantId, isActive: true },
+    { $set: { authStatus: "REAUTH_REQUIRED" } },
+  );
 }

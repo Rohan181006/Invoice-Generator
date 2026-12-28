@@ -57,6 +57,7 @@ describe("Drive model and environment contracts", () => {
     expect(DriveConnectionModel.schema.path("encryptedRefreshToken.iv")).toBeDefined();
     expect(DriveConnectionModel.schema.path("encryptedRefreshToken.authTag")).toBeDefined();
     expect(DriveConnectionModel.schema.path("refreshToken")).toBeUndefined();
+    expect(DriveConnectionModel.schema.path("authStatus")).toBeDefined();
     expect(DriveConnectionModel.schema.indexes()).toContainEqual([
       { tenantId: 1, isActive: 1 },
       expect.objectContaining({}),

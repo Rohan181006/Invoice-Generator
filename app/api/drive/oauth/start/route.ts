@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { apiError } from "@/lib/api/handler";
+import { driveApiError } from "@/lib/drive/errors";
 import { getTenantContext, requireRole } from "@/lib/tenancy/context";
 import { createDriveAuthorizationUrl } from "@/lib/drive/oauth";
 
@@ -17,6 +17,6 @@ export async function GET(request: NextRequest) {
     });
     return NextResponse.redirect(url);
   } catch (error) {
-    return apiError(error, "Starting Google Drive authorization failed");
+    return driveApiError(error, "Starting Google Drive authorization failed");
   }
 }

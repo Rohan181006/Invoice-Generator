@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { apiError } from "@/lib/api/handler";
 import { getTenantContext, requireRole } from "@/lib/tenancy/context";
 import { exchangeDriveAuthorizationCode } from "@/lib/drive/oauth";
+import { driveApiError } from "@/lib/drive/errors";
 import { DriveOAuthStateModel } from "@/models/drive-oauth-state.model";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { createHash } from "node:crypto";
@@ -10,6 +10,10 @@ export async function GET(request: NextRequest) {
   try {
     const ctx = await getTenantContext();
     requireRole(ctx, "ADMIN");
+    const providerError = request.nextUrl.searchParams.get("error");
+    if (providerError === "access_denied") {
+      return NextResponse.redirect(new URL("/settings?drive=authorization-cancelled", request.url));
+    }
     const code = request.nextUrl.searchParams.get("code");
     const state = request.nextUrl.searchParams.get("state");
     if (!code || !state) {
@@ -36,6 +40,6 @@ export async function GET(request: NextRequest) {
     const destination = pendingState.returnTo === "onboarding" ? "/onboarding" : "/settings";
     return NextResponse.redirect(new URL(`${destination}?drive=connected`, request.url));
   } catch (error) {
-    return apiError(error, "Completing Google Drive authorization failed");
+    return driveApiError(error, "Completing Google Drive authorization failed");
   }
 }
