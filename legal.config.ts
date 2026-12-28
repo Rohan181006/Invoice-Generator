@@ -48,6 +48,7 @@ BACKUPS_STATUS:
   GOVERNING_COURT_CITY: "Hyderabad",
 
   EFFECTIVE_DATE: "5 December 2026",
+  DRIVE_DISCLOSURE_DATE: "28 December 2026",
 
   PLAN_AND_PRICING_OR_FREE:
     "Currently offered free of charge; no paid subscription is currently available",
@@ -110,9 +111,9 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentSlug, LegalDocumentMeta> = {
     shortTitle: "Privacy",
     description:
       "How Invoice Studio collects, uses, stores, secures, retains, and enables rights over personal data under Indian data protection law.",
-    currentVersion: "1.0",
-    lastUpdated: LEGAL_PLACEHOLDERS.EFFECTIVE_DATE,
-    changeSummary: "Initial Privacy Policy covering account, business, recipient, and technical data, Google sign-in, and Data Principal rights.",
+    currentVersion: "1.1",
+    lastUpdated: LEGAL_PLACEHOLDERS.DRIVE_DISCLOSURE_DATE,
+    changeSummary: "Added optional Google Drive authorization, invoice PDF uploads, Google processing, and disconnect behavior.",
     requiresConsent: true,
   },
   dpa: {
@@ -121,9 +122,9 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentSlug, LegalDocumentMeta> = {
     shortTitle: "DPA",
     description:
       "Tenant-facing Data Processing Agreement defining roles, instructions, security measures, sub-processors, breach notice, and data return/deletion.",
-    currentVersion: "1.0",
-    lastUpdated: LEGAL_PLACEHOLDERS.EFFECTIVE_DATE,
-    changeSummary: "Initial Data Processing Agreement between Tenant (Data Fiduciary) and Invoice Studio (Data Processor).",
+    currentVersion: "1.1",
+    lastUpdated: LEGAL_PLACEHOLDERS.DRIVE_DISCLOSURE_DATE,
+    changeSummary: "Added optional Google Drive PDF processing and Tenant instructions.",
     requiresConsent: true,
   },
   subprocessors: {
@@ -132,9 +133,9 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentSlug, LegalDocumentMeta> = {
     shortTitle: "Sub-processors",
     description:
       "Infrastructure, database, authentication, email, and optional monitoring providers used by Invoice Studio.",
-    currentVersion: "1.0",
-    lastUpdated: LEGAL_PLACEHOLDERS.EFFECTIVE_DATE,
-    changeSummary: "Initial sub-processor register.",
+    currentVersion: "1.1",
+    lastUpdated: LEGAL_PLACEHOLDERS.DRIVE_DISCLOSURE_DATE,
+    changeSummary: "Added optional Google Drive PDF storage as a separate service from Google sign-in.",
     requiresConsent: false,
   },
   cookies: {
@@ -196,6 +197,13 @@ export const SUBPROCESSORS_LIST = [
     purpose: "Optional user authentication via OAuth 2.0 Authorization Code flow with PKCE.",
     dataInvolved: "Verified email address, display name, Google account ID, and profile avatar URL.",
     location: "Global Google identity infrastructure",
+  },
+  {
+    name: "Google LLC (Google Drive, optional)",
+    provider: "Google LLC",
+    purpose: "Stores finalized invoice PDFs uploaded at a Tenant ADMIN's request through a separate OAuth client using the `drive.file` scope.",
+    dataInvolved: "Invoice PDF content and file metadata, including filename and app-managed invoice/version identifiers.",
+    location: "Global Google Drive infrastructure; account storage region is controlled by Google and the Tenant's account settings",
   },
   {
     name: "Transactional Email Delivery",
