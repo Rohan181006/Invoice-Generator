@@ -51,10 +51,15 @@ All required environment variables are validated at server startup via Zod (`lib
 | `PDF_RENDER_ORIGIN` | No | Trusted HTTP(S) origin for Chromium. Defaults to `AUTH_URL` or `NEXTAUTH_URL`, then local loopback on `PORT` (default `3000`). Set explicitly if Chromium must use a different origin. |
 | `NEXT_PUBLIC_APP_URL` | No | Public app base URL for links inside export/reset emails. |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | If using Google login | Must both be set together. Redirect URI: `<AUTH_URL>/api/auth/callback/google`. |
+| `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | If enabling optional invoice PDF uploads | Separate OAuth client from Google login. Request only `drive.file`; never reuse `AUTH_GOOGLE_ID` or `AUTH_GOOGLE_SECRET`. |
+| `GOOGLE_DRIVE_REDIRECT_URI` | If enabling optional invoice PDF uploads | Local: `http://localhost:3000/api/drive/oauth/callback`. Production: `https://generate-inv.netlify.app/api/drive/oauth/callback`. Register exact URI in the Drive OAuth client. |
+| `GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY` | If enabling optional invoice PDF uploads | Base64-encoded 32-byte key (`openssl rand -base64 32`). Keep stable; rotating it without re-encrypting stored tokens requires every Tenant to reconnect. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM` | Yes in production | Transactional email transport used by password reset and privacy notifications. If omitted in local development, emails log to stdout and the password-reset code is shown on the verify page. Production requires SMTP for password reset to deliver codes. |
 | `ALLOW_LEGAL_PLACEHOLDERS` | No | Set `1` only for pre-launch staging builds in `PUBLIC` mode. |
 | `NEXT_PUBLIC_ANALYTICS_ENABLED` | No | Set `true` only if an optional analytics provider is configured. |
 | `PERF_LOG`, `ANALYZE` | No | Diagnostic server-timing logs (`PERF_LOG=true`) or webpack/bundle analyzer (`ANALYZE=true`). |
+
+Google Drive is optional. An ADMIN connects one account in Company settings. Finalized invoice PDFs upload best-effort after local render/cache lookup; failed uploads retry from cached PDFs. Disconnect stops future uploads, but files already in Google Drive remain user-managed. Drive failures do not block local PDF delivery. See `RUNBOOK.md` for reconnect and retry operations.
 
 ---
 

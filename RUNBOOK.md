@@ -41,7 +41,17 @@
 
 ---
 
-## 5. Rollback / Database Restore
+## 5. Google Drive Invoice Uploads
+1. Drive is optional and uses its own OAuth client, separate from Google login. Confirm `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, `GOOGLE_DRIVE_REDIRECT_URI`, and `GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY` are configured; never print their values.
+2. Local callback is `http://localhost:3000/api/drive/oauth/callback`. Production callback is `https://generate-inv.netlify.app/api/drive/oauth/callback`. Both must exactly match the redirect URI registered for the Drive OAuth client.
+3. In Company settings, an ADMIN can reconnect a revoked account or retry failed uploads. Check `/api/drive/status` for sanitized connection and upload counts.
+4. Uploads use `drive.file` and target finalized invoice PDFs. Retry uses tenant-scoped cached PDFs with bounded backoff. A Drive failure must not block local PDF generation or delivery.
+5. Disconnect removes the stored credential and stops future uploads. Existing Google Drive files remain user-managed; Invoice Studio does not delete them.
+6. If authorization is revoked, verify the Drive OAuth consent and callback configuration, then ask the Tenant ADMIN to reconnect. Do not request broader Drive scopes or rotate the token encryption key without a planned reconnect or re-encryption procedure.
+
+---
+
+## 6. Rollback / Database Restore
 1. Put app in maintenance mode (`MAINTENANCE_MODE=true`).
 2. Restore the latest verified archive:
    ```bash
