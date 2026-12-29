@@ -50,6 +50,8 @@ beforeEach(async () => {
   });
   resetRateLimit("signup:127.0.0.1");
   resetRateLimit("signup:unknown");
+  resetRateLimit("signup-ip:127.0.0.1");
+  resetRateLimit("signup-ip:unknown");
   resetRateLimit("signup-verification:127.0.0.1");
   resetRateLimit("signup-verification:unknown");
   resetRateLimit("pw-request-ip:127.0.0.1");
@@ -90,6 +92,38 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
       }),
     );
     expect(res2.status).toBe(409);
+  });
+
+  it("rate limits repeated signup attempts per email without blocking distinct accounts", async () => {
+    const statuses = await Promise.all(
+      Array.from({ length: 6 }, (_, index) =>
+        signupHandler(
+          makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+            companyName: `Distinct Signup ${index}`,
+            name: "QA Owner",
+            email: `distinct.signup.${index}@example.com`,
+            password: "Password1!",
+            confirmPassword: "Password1!",
+          }),
+        ),
+      ),
+    );
+    expect(statuses.map((response) => response.status)).toEqual([201, 201, 201, 201, 201, 201]);
+
+    const repeatedStatuses: number[] = [];
+    for (let index = 0; index < 6; index += 1) {
+      const response = await signupHandler(
+        makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+          companyName: "Repeated Signup",
+          name: "QA Owner",
+          email: "repeated.signup@example.com",
+          password: "Password1!",
+          confirmPassword: "Password1!",
+        }),
+      );
+      repeatedStatuses.push(response.status);
+    }
+    expect(repeatedStatuses.filter((status) => status === 429).length).toBeGreaterThan(0);
   });
 
   it("provisions a private owner after the signup mailbox confirms the code", async () => {
