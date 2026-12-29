@@ -174,8 +174,8 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     expect(pdf40Parsed.numPages).toBeGreaterThanOrEqual(2);
 
     // Repeating table header text across page 1 and page 2
-    expect(pdf40Parsed.pages[0]!.text).toMatch(/PARTICULARS/i);
-    expect(pdf40Parsed.pages[1]!.text).toMatch(/PARTICULARS/i);
+    expectPdfTextToContain(pdf40Parsed.pages[0]!.text, "PARTICULARS");
+    expectPdfTextToContain(pdf40Parsed.pages[1]!.text, "PARTICULARS");
 
     // Signature/final totals appear on the last page, NOT earlier pages
     const lastIdx = pdf40Parsed.pages.length - 1;

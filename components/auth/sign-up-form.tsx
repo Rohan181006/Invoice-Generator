@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Building2, KeyRound, Mail, User } from "lucide-react";
 import { signIn } from "next-auth/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {
@@ -25,7 +24,6 @@ export function SignUpForm({
   embedded?: boolean;
   requiresEmailVerification?: boolean;
 }) {
-  const router = useRouter();
   const idPrefix = useId();
   const [serverError, setServerError] = useState<string | null>(null);
   const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
@@ -108,8 +106,7 @@ export function SignUpForm({
         throw new Error("Account created, but automatic sign-in failed. Please sign in.");
       }
 
-      router.push("/onboarding");
-      router.refresh();
+      window.location.assign("/onboarding");
     } catch (error) {
       setServerError(error instanceof Error ? error.message : "Something went wrong");
     }
