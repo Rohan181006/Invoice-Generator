@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { expect } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 export const CTRL_URL = `http://127.0.0.1:${process.env.E2E_CTRL_PORT ?? "4198"}`;
@@ -76,11 +77,17 @@ export async function signInSeededUserViaUi(
 }
 
 export async function signOutViaUi(page: Page): Promise<void> {
-  const accountBtn = page.locator("aside button", { hasText: /Business Account/i }).first();
-  if (await accountBtn.isVisible().catch(() => false)) {
+  const accountBtn = page
+    .locator("aside button[aria-expanded]")
+    .filter({ hasText: /Business account/i })
+    .filter({ visible: true })
+    .first();
+  await expect(accountBtn).toBeVisible();
+  if ((await accountBtn.getAttribute("aria-expanded")) !== "true") {
     await accountBtn.click();
   }
-  await page.getByRole("button", { name: /Sign out/i }).first().click();
+  await expect(accountBtn).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: /Sign out/i }).filter({ visible: true }).first().click();
   await page.waitForURL((url) => url.pathname === "/sign-in" || url.pathname === "/login", {
     timeout: 15000,
   });

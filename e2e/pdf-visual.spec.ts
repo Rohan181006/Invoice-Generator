@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { apiPost, signUpAndOnboardViaUi } from "./helpers/control";
+import { expectPdfTextToContain } from "./helpers/pdf-text";
 import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
 
 async function extractPdfTextPerPage(pdfBuffer: Buffer): Promise<{
@@ -94,12 +95,12 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     const p1Text = pdf1Parsed.pages[0]!.text;
     // PDF text extraction may insert a space after a soft hyphen break.
     const normalizeBreaks = (text: string) => text.replace(/-\s+/g, "-");
-    expect(normalizeBreaks(p1Text)).toContain(normalizeBreaks(companyName));
-    expect(p1Text).toContain("Global Importers");
-    expect(p1Text).toContain("<script>alert(1)</script>");
+    expectPdfTextToContain(normalizeBreaks(p1Text), normalizeBreaks(companyName));
+    expectPdfTextToContain(p1Text, "Global Importers");
+    expectPdfTextToContain(p1Text, "<script>alert(1)</script>");
     expect(p1Text).toContain("₹");
-    expect(p1Text).toContain("9,948.00");
-    expect(p1Text).toContain("Rupees Nine Thousand Nine Hundred Forty Eight Only");
+    expectPdfTextToContain(p1Text, "9,948.00");
+    expectPdfTextToContain(p1Text, "Rupees Nine Thousand Nine Hundred Forty Eight Only");
 
     const documentTask = pdfjsLib.getDocument({ data: new Uint8Array(pdf1Buffer) });
     try {

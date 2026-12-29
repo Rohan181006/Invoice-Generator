@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -385,14 +386,20 @@ async function main() {
   const ctrl = createControlServer({ smtp, identityState, mongoUri });
   await Promise.all([smtp.start(), oidc.start(), ctrl.start()]);
 
-  const commandArgs = [
-    path.join(ROOT, "node_modules", "next", "dist", "bin", "next"),
-    "start",
-    "-p",
-    String(APP_PORT),
-  ];
+  const standaloneDir = path.join(ROOT, ".next", "standalone");
+  const standaloneServer = path.join(standaloneDir, "server.js");
+  if (!fs.existsSync(standaloneServer)) {
+    throw new Error(`Standalone server missing: ${standaloneServer}`);
+  }
+  for (const assetDir of ["public", path.join(".next", "static")]) {
+    const source = path.join(ROOT, assetDir);
+    const destination = path.join(standaloneDir, assetDir);
+    if (fs.existsSync(source)) {
+      fs.cpSync(source, destination, { recursive: true, force: true });
+    }
+  }
 
-  const serverProc = spawn(process.execPath, commandArgs, {
+  const serverProc = spawn(process.execPath, [standaloneServer], {
     cwd: ROOT,
     stdio: ["ignore", "pipe", "pipe"],
     env: {

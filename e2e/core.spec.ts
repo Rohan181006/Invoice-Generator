@@ -310,6 +310,19 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     expect(recipientId).toBeTruthy();
   });
 
+  test("signs out through the visible account menu", async ({ page }) => {
+    const tag = nextTag("signout");
+    await signInSeededUserViaUi(page, {
+      companyName: `Signout Co ${tag}`,
+      name: "Signout Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+
+    await signOutViaUi(page);
+    await expect(page).toHaveURL(/\/(?:sign-in|login)$/);
+  });
+
   test("newly added saved particular appears immediately in unfiltered Saved particulars table (no stale cache)", async ({
     page,
   }) => {

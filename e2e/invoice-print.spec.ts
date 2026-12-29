@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { apiPost, signInSeededUserViaUi } from "./helpers/control";
+import { expectPdfTextToContain, normalizePdfText } from "./helpers/pdf-text";
 import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
 
 type PageText = { widthPt: number; heightPt: number; text: string };
@@ -313,7 +314,7 @@ test.describe("Invoice print & PDF contract", () => {
     }
 
     function expectOnlyInvoiceContent(text: string) {
-      const lowered = text.toLowerCase();
+      const lowered = normalizePdfText(text.toLowerCase());
       for (const forbidden of [
         "netlify",
         "powered by",
@@ -353,10 +354,8 @@ test.describe("Invoice print & PDF contract", () => {
     const fortyPdf = await readPdf(forty.id);
     expect(fortyPdf.numPages).toBeGreaterThanOrEqual(2);
     expectOnlyInvoiceContent(fortyPdf.pages.map((p) => p.text).join(" "));
-    expect(fortyPdf.pages[0]!.text).toMatch(/PARTICULARS/i);
-    expect(fortyPdf.pages[1]!.text).toMatch(/PARTICULARS/i);
-    expect(fortyPdf.pages[fortyPdf.pages.length - 1]!.text).toContain(
-      "Authorised signatory",
-    );
+    expectPdfTextToContain(fortyPdf.pages[0]!.text, "PARTICULARS");
+    expectPdfTextToContain(fortyPdf.pages[1]!.text, "PARTICULARS");
+    expectPdfTextToContain(fortyPdf.pages[fortyPdf.pages.length - 1]!.text, "Authorised signatory");
   });
 });
