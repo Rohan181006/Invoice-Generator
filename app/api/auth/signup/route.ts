@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   try {
     await assertSameOrigin();
 
-    const rateLimit = checkRateLimit(`signup:${clientIp(request.headers)}`, {
+    const rateLimit = await checkRateLimit(`signup-ip:${clientIp(request.headers)}`, {
       limit: 5,
       windowMs: 60 * 60 * 1000,
     });
@@ -46,6 +46,21 @@ export async function POST(request: Request) {
     }
 
     const { verificationCode, ...signup } = parsed.data;
+    const email = signup.email.trim().toLowerCase();
+    const emailRateLimit = await checkRateLimit(`signup-email:${email}`, {
+      limit: 5,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!emailRateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many signup attempts. Please try again later." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(emailRateLimit.retryAfterSeconds) },
+        },
+      );
+    }
+
     let emailVerified: Date | undefined;
     if (isPrivateDeployment()) {
       if (!verificationCode) throw new ValidationError("Verify your email before creating an account");

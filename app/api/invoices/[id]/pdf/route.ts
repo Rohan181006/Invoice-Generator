@@ -100,7 +100,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
 
     // Rendering is the expensive path (Chromium). Cached PDFs above stay cheap,
     // so only throttle actual renders per user.
-    const pdfRateLimit = checkRateLimit(`invoice-pdf-render:${ctx.userId}`, {
+    const pdfRateLimit = await checkRateLimit(`invoice-pdf-render:${ctx.userId}`, {
       limit: 30,
       windowMs: 60 * 1000,
     });

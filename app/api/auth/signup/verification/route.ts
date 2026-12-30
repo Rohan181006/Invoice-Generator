@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     await assertSameOrigin();
     if (!isPrivateDeployment()) throw new NotFoundError();
 
-    const limit = checkRateLimit(`signup-verification:${clientIp(request.headers)}`, {
+    const limit = await checkRateLimit(`signup-verification:${clientIp(request.headers)}`, {
       limit: 10,
       windowMs: 60 * 60_000,
     });

@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     await assertSameOrigin();
 
     const ip = clientIp(request.headers);
-    const rateLimit = checkRateLimit(`pw-reset-ip:${ip}`, {
+    const rateLimit = await checkRateLimit(`pw-reset-ip:${ip}`, {
       limit: 10,
       windowMs: 15 * 60 * 1000,
     });

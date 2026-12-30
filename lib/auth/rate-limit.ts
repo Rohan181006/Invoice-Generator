@@ -1,72 +1,75 @@
-type Bucket = { count: number; resetAt: number };
-type RateLimitResult = { allowed: boolean; remaining: number; retryAfterSeconds: number };
+import { RateLimitBucketModel } from "@/models/rate-limit-bucket.model";
 
-const buckets = new Map<string, Bucket>();
-// Keep memory and CPU bounded even when an attacker floods unique keys. Without
-// this cap, the map grows without limit and cleanup becomes O(n) per request.
-const MAX_BUCKETS = 10_000;
-const SWEEP_INTERVAL_MS = 30_000;
-const EVICT_BATCH_SIZE = 64;
-let lastSweepAt = 0;
+export type RateLimitResult = {
+  allowed: boolean;
+  remaining: number;
+  retryAfterSeconds: number;
+};
 
-function sweepExpired(now: number): void {
-  for (const [entryKey, bucket] of buckets) {
-    if (bucket.resetAt <= now) {
-      buckets.delete(entryKey);
-    }
-  }
-}
-
-function evictOldest(): void {
-  for (let i = 0; i < EVICT_BATCH_SIZE && buckets.size > MAX_BUCKETS; i += 1) {
-    const oldest = buckets.keys().next();
-    if (oldest.done) {
-      break;
-    }
-    buckets.delete(oldest.value);
-  }
-}
-
-export function checkRateLimit(
+export async function checkRateLimit(
   key: string,
   options: { limit: number; windowMs: number },
-): RateLimitResult {
+): Promise<RateLimitResult> {
   const now = Date.now();
+  const resetAt = new Date(now + options.windowMs);
+  const expired = { $lte: [{ $ifNull: ["$resetAt", new Date(0)] }, new Date(now)] };
+  const count = { $ifNull: ["$count", 0] };
 
-  if (buckets.size > MAX_BUCKETS) {
-    evictOldest();
-  }
-  if (now - lastSweepAt >= SWEEP_INTERVAL_MS) {
-    lastSweepAt = now;
-    sweepExpired(now);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const bucket = await RateLimitBucketModel.findOneAndUpdate(
+        { _id: key },
+        [
+          {
+            $set: {
+              count: {
+                $cond: [
+                  expired,
+                  1,
+                  { $min: [options.limit + 1, { $add: [count, 1] }] },
+                ],
+              },
+              resetAt: { $cond: [expired, resetAt, "$resetAt"] },
+            },
+          },
+        ],
+        {
+          upsert: true,
+          new: true,
+          lean: true,
+          setDefaultsOnInsert: false,
+        },
+      ).exec();
+
+      if (!bucket) {
+        throw new Error("Rate-limit bucket update returned no document");
+      }
+
+      const allowed = bucket.count <= options.limit;
+      return {
+        allowed,
+        remaining: Math.max(0, options.limit - bucket.count),
+        retryAfterSeconds: allowed
+          ? 0
+          : Math.max(1, Math.ceil((bucket.resetAt.getTime() - now) / 1000)),
+      };
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === 11000 &&
+        attempt < 4
+      ) {
+        continue;
+      }
+      throw error;
+    }
   }
 
-  const bucket = buckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(key, { count: 1, resetAt: now + options.windowMs });
-    return {
-      allowed: true,
-      remaining: options.limit - 1,
-      retryAfterSeconds: 0,
-    };
-  }
-
-  if (bucket.count >= options.limit) {
-    return {
-      allowed: false,
-      remaining: 0,
-      retryAfterSeconds: Math.ceil((bucket.resetAt - now) / 1000),
-    };
-  }
-
-  bucket.count += 1;
-  return {
-    allowed: true,
-    remaining: options.limit - bucket.count,
-    retryAfterSeconds: 0,
-  };
+  throw new Error("Rate-limit bucket update failed after duplicate-key retries");
 }
 
-export function resetRateLimit(key: string): void {
-  buckets.delete(key);
+export async function resetRateLimit(key: string): Promise<void> {
+  await RateLimitBucketModel.deleteOne({ _id: key });
 }

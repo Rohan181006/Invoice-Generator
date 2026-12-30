@@ -61,14 +61,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
         const requestHeaders = await headers();
         const rateLimitKey = `login:${clientIp(requestHeaders)}:${email}`;
-        const rateLimit = checkRateLimit(rateLimitKey, {
+        const rateLimit = await checkRateLimit(rateLimitKey, {
           limit: 5,
           windowMs: 15 * 60 * 1000,
         });
         // Per-account bucket independent of the client-supplied IP, so rotating
         // X-Forwarded-For values cannot bypass the brute-force limit for one email.
         const accountRateLimitKey = `login-account:${email}`;
-        const accountRateLimit = checkRateLimit(accountRateLimitKey, {
+        const accountRateLimit = await checkRateLimit(accountRateLimitKey, {
           limit: 10,
           windowMs: 15 * 60 * 1000,
         });
@@ -87,8 +87,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           return null;
         }
 
-        resetRateLimit(rateLimitKey);
-        resetRateLimit(accountRateLimitKey);
+        await Promise.all([resetRateLimit(rateLimitKey), resetRateLimit(accountRateLimitKey)]);
         await UserModel.updateOne(
           { _id: user._id },
           { $set: { lastLoginAt: new Date() } },

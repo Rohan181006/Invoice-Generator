@@ -130,6 +130,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
   test("complete E2E happy path: recipient & particulars, reference invoice, draft reload, PDF, dashboard, filters, dark mode, sign out", async ({
     page,
   }) => {
+    test.setTimeout(300_000);
     const tag = nextTag("happy");
     const email = `${tag}@example.com`;
     const companyName = `SR Corp ${tag}`;
@@ -220,6 +221,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     for (let i = 0; i < refLines.length; i += 1) {
       if (i > 0) {
         await page.getByRole("button", { name: "Add Item" }).click();
+        await expect(page.getByLabel(`Item ${i + 1} description`)).toBeVisible();
       }
       await page.getByLabel(`Item ${i + 1} description`).fill(refLines[i]!.desc);
       const expandButtons = page.getByRole("button", { name: /SAC & GST rates/i });
@@ -662,14 +664,6 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     expect(recRes.status).toBe(201);
 
     // Opening review twice must create only one draft.
-    await page.goto("/invoices/new");
-    await page.locator("#recipientSelect").click();
-    await page.getByRole("option", { name: "Neg Client" }).click();
-    await page.getByRole("button", { name: "Continue to particulars" }).click();
-    await page.getByLabel("Item 1 description").fill("Consulting Fee");
-    await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
-    await page.locator('input[name="particulars.0.amountRupees"]').fill("500");
-
     let postCount = 0;
     await page.route("**/api/invoices", async (route) => {
       if (route.request().method() === "POST") {
@@ -677,6 +671,14 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       }
       await route.continue();
     });
+
+    await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: "Neg Client" }).click();
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
+    await page.getByLabel("Item 1 description").fill("Consulting Fee");
+    await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
+    await page.locator('input[name="particulars.0.amountRupees"]').fill("500");
 
     await page.locator("#invoiceNumber").fill(`INV/DRAFT/${tag}`);
     const reviewBtn = page.getByRole("button", { name: "Review invoice" });

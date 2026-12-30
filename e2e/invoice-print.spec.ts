@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { apiPost, signInSeededUserViaUi } from "./helpers/control";
+import { expectPdfTextNotToContain, expectPdfTextToContain } from "./helpers/pdf-text";
 import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
 
 type PageText = { widthPt: number; heightPt: number; text: string };
@@ -334,7 +335,7 @@ test.describe("Invoice print & PDF contract", () => {
     expect(onePdf.pages[0]!.widthPt).toBeGreaterThan(590);
     expect(onePdf.pages[0]!.heightPt).toBeGreaterThan(838);
     expectOnlyInvoiceContent(onePdf.pages[0]!.text);
-    expect(onePdf.pages[0]!.text).toContain("Line Item #1");
+    expectPdfTextToContain(onePdf.pages[0]!.text, "Line Item #1");
 
     const eleven = await createInvoice(`INV-11ROW-${tag}`, 11);
     const elevenPdf = await readPdf(eleven.id);
@@ -346,17 +347,19 @@ test.describe("Invoice print & PDF contract", () => {
       "Customs Duty",
       "Service Charges",
     ]) {
-      expect(elevenPdf.pages[0]!.text).toContain(description);
+      expectPdfTextToContain(elevenPdf.pages[0]!.text, description);
     }
 
     const forty = await createInvoice(`INV-40ROW-${tag}`, 40);
     const fortyPdf = await readPdf(forty.id);
     expect(fortyPdf.numPages).toBeGreaterThanOrEqual(2);
     expectOnlyInvoiceContent(fortyPdf.pages.map((p) => p.text).join(" "));
-    expect(fortyPdf.pages[0]!.text).toMatch(/PARTICULARS/i);
-    expect(fortyPdf.pages[1]!.text).toMatch(/PARTICULARS/i);
-    expect(fortyPdf.pages[fortyPdf.pages.length - 1]!.text).toContain(
+    expectPdfTextToContain(fortyPdf.pages[0]!.text, "PARTICULARS");
+    expectPdfTextToContain(fortyPdf.pages[1]!.text, "PARTICULARS");
+    expectPdfTextToContain(
+      fortyPdf.pages[fortyPdf.pages.length - 1]!.text,
       "Authorised signatory",
     );
+    expectPdfTextNotToContain(fortyPdf.pages[0]!.text, "Authorised signatory");
   });
 });

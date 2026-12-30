@@ -55,7 +55,7 @@ beforeEach(async () => {
   setEmailHookForTest((msg) => {
     sentEmails.push(msg);
   });
-  resetRateLimit("signup:127.0.0.1");
+  await resetRateLimit("signup:127.0.0.1");
 });
 
 afterAll(async () => {

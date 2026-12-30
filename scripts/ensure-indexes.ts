@@ -8,6 +8,7 @@ import {
   PasswordResetTokenModel,
 } from "@/models/password-reset.model";
 import { PrivacyJobModel } from "@/models/privacy-job.model";
+import { RateLimitBucketModel } from "@/models/rate-limit-bucket.model";
 import { RecipientParticularModel } from "@/models/recipient-particular.model";
 import { RecipientModel } from "@/models/recipient.model";
 import { SignupVerificationModel } from "@/models/signup-verification.model";
@@ -69,6 +70,7 @@ async function main() {
     PasswordResetRequestModel.createIndexes(),
     PasswordResetTokenModel.createIndexes(),
     PrivacyJobModel.createIndexes(),
+    RateLimitBucketModel.createIndexes(),
     SignupVerificationModel.createIndexes(),
     ensureGridFsIndexes(),
   ]);
