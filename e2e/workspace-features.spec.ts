@@ -39,9 +39,7 @@ test.describe("Workspace features: onboarding queue, shared particulars, details
     await page.reload();
     await expect(page.getByRole("heading", { name: "Welcome to your workspace" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Add your shared particulars" })).toBeVisible();
-
-    await page.getByRole("link", { name: "Add particulars" }).click();
+    await page.getByRole("link", { name: "Add your shared particulars" }).click();
     await page.waitForURL((url) => url.pathname === "/particulars");
     await page.getByRole("button", { name: "Add particular" }).click();
     await expect(page.getByRole("heading", { name: "Add particular" })).toBeVisible();

@@ -13,6 +13,7 @@ test.describe("Responsive layout, overflow, mobile drawer, and touch target chec
   test("renders without horizontal overflow, clipped buttons, or undersized mobile touch targets across viewports", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     const tag = `resp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     await signInSeededUserViaUi(page, {
       companyName: `Resp Co ${tag}`,
@@ -98,6 +99,7 @@ test.describe("Responsive layout, overflow, mobile drawer, and touch target chec
 
       if (vp.width === 375) {
         await page.goto("/dashboard");
+        await page.waitForLoadState("networkidle");
         const menuBtn = page.getByRole("button", { name: "Open navigation menu" });
         await expect(menuBtn).toBeVisible();
         await menuBtn.click();

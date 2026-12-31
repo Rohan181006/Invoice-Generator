@@ -572,7 +572,7 @@ describe("onboarding and High Court city enforcement", () => {
       onboardingComplete: boolean;
       profile: { highCourtCity?: string };
     };
-    expect(completeBody.onboardingComplete).toBe(true);
+    expect(completeBody.onboardingComplete).toBe(false);
     expect(completeBody.profile.highCourtCity).toBe("Hyderabad");
 
     // Already-onboarded tenants may save settings without a High Court city.

@@ -259,21 +259,6 @@ export function ParticularsManager({
                 <FieldError message={form.formState.errors.description?.message} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="sacCode">SAC code</Label>
-                <Input id="sacCode" {...form.register("sacCode")} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="defaultTaxType">Tax type</Label>
-                <select
-                  id="defaultTaxType"
-                  className="flex h-12 w-full rounded-[12px] border border-input bg-card px-4 text-sm text-foreground transition-all duration-150 focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
-                  {...form.register("defaultTaxType")}
-                >
-                  <option value="TAXABLE">Taxable</option>
-                  <option value="NON_TAXABLE">Non-taxable</option>
-                </select>
-              </div>
-              <div className="space-y-2">
                 <Label htmlFor="defaultAmountRupees">Default amount (Rs.)</Label>
                 {(() => {
                   const defaultAmountReg = form.register("defaultAmountRupees", {
@@ -299,6 +284,21 @@ export function ParticularsManager({
                     />
                   );
                 })()}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="sacCode">SAC code</Label>
+                <Input id="sacCode" {...form.register("sacCode")} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="defaultTaxType">Tax type</Label>
+                <select
+                  id="defaultTaxType"
+                  className="flex h-12 w-full rounded-[12px] border border-input bg-card px-4 text-sm text-foreground transition-all duration-150 focus-visible:border-[1.5px] focus-visible:border-ring focus-visible:shadow-glow focus-visible:outline-none"
+                  {...form.register("defaultTaxType")}
+                >
+                  <option value="TAXABLE">Taxable</option>
+                  <option value="NON_TAXABLE">Non-taxable</option>
+                </select>
               </div>
               {(
                 [

@@ -34,6 +34,71 @@ async function createRecipientViaUi(page: import("@playwright/test").Page, name:
 }
 
 test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => {
+  test("anonymous visitors can open the public homepage", async ({ page }) => {
+    await page.goto("/");
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { name: "From shipment to GST invoice." })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Example tax invoice" })).toBeVisible();
+    await expect(page.getByText("Meridian Cargo Services to Deccan Trade House")).toBeVisible();
+    const invoicePreview = await page.getByRole("region", { name: "Example tax invoice" }).boundingBox();
+    expect(invoicePreview?.width).toBeGreaterThan(1200);
+    await expect(page.getByRole("link", { name: "Create account" }).first()).toHaveAttribute(
+      "href",
+      "/sign-up",
+    );
+    await expect(page.getByRole("link", { name: "Legal Center", exact: true })).toHaveAttribute(
+      "href",
+      "/legal",
+    );
+  });
+
+  test("sign-in and sign-up use responsive public account navigation and layout", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/sign-in");
+
+    await expect(page.getByRole("link", { name: "Create one", exact: true })).toHaveAttribute(
+      "href",
+      "/sign-up",
+    );
+    await expect(page.getByRole("heading", { level: 2, name: "Invoice Studio" })).toBeVisible();
+    await expect(
+      page.getByText("GST-ready invoicing, payments and A4 documents for Indian businesses."),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.goto("/sign-up");
+
+    await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toHaveAttribute(
+      "href",
+      "/sign-in",
+    );
+    await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Legal navigation" }).getByRole("link", {
+        name: "Terms",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
+  });
+
+  test("new company onboarding stays incomplete after Drive authorization is cancelled", async ({
+    page,
+  }) => {
+    await signUpAndOnboardViaUi(page, {
+      companyName: `Drive required ${nextTag("cancel")}`,
+      name: "Drive Owner",
+      email: `${nextTag("drive-cancel")}@example.com`,
+      password: "StrongPassword1!",
+      driveAuthorization: "cancelled",
+    });
+
+    await expect(page).toHaveURL(/\/onboarding\?drive=authorization-cancelled$/);
+    await expect(page.getByRole("heading", { name: "Google Drive", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Finish setup" })).toBeDisabled();
+  });
+
   test("Google Drive settings show safe status and allow admin retry and disconnect", async ({ page }) => {
     const tag = nextTag("drive-settings");
     let driveStatus: {
@@ -41,24 +106,27 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       accountEmail?: string;
       connectedAt?: string;
       authStatus?: string;
-      uploads: { pending: number; failed: number };
+      uploads: { pending: number; paused: number; retryable: number; uploaded: number; failed: number };
     } = {
       connected: true,
       accountEmail: "drive-owner@example.com",
       connectedAt: new Date().toISOString(),
       authStatus: "CONNECTED",
-      uploads: { pending: 1, failed: 1 },
+      uploads: { pending: 1, paused: 0, retryable: 1, uploaded: 0, failed: 0 },
     };
     let retryCount = 0;
     await page.route("**/api/drive/status", (route) => route.fulfill({ json: driveStatus }));
     await page.route("**/api/drive/retry", async (route) => {
       retryCount += 1;
       await route.fulfill({
-        json: { attempted: 1, uploaded: 1, retryScheduled: 0, reconnectRequired: false },
+        json: { attempted: 1, uploaded: 0, retryScheduled: 0, reconnectRequired: false },
       });
     });
     await page.route("**/api/drive/disconnect", async (route) => {
-      driveStatus = { connected: false, uploads: { pending: 0, failed: 1 } };
+      driveStatus = {
+        connected: false,
+        uploads: { pending: 0, paused: 1, retryable: 0, uploaded: 0, failed: 0 },
+      };
       await route.fulfill({ json: { disconnected: true } });
     });
 
@@ -72,9 +140,9 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
     await expect(page.getByRole("heading", { name: "Google Drive" })).toBeVisible();
     await expect(page.getByText("drive-owner@example.com")).toBeVisible();
-    await expect(page.getByText(/1 failed upload/)).toBeVisible();
+    await expect(page.getByText(/1 retryable upload/)).toBeVisible();
     await page.getByRole("button", { name: "Retry uploads" }).click();
-    await expect(page.getByText("Uploads retried. 1 uploaded.")).toBeVisible();
+    await expect(page.getByText("Uploads queued for retry. 1 scheduled.")).toBeVisible();
     expect(retryCount).toBe(1);
 
     await page.getByRole("button", { name: "Disconnect" }).click();
@@ -88,7 +156,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       accountEmail: "drive-owner@example.com",
       connectedAt: new Date().toISOString(),
       authStatus: "REAUTH_REQUIRED",
-      uploads: { pending: 0, failed: 1 },
+      uploads: { pending: 0, paused: 1, retryable: 0, uploaded: 0, failed: 0 },
     };
     await page.reload();
     await expect(page.getByText("Google Drive needs to be reconnected.")).toBeVisible();
@@ -149,6 +217,11 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Add Recipient + Saved Particular
     const recipientId = await createRecipientViaUi(page, recipientName);
     await page.locator("#description").fill("Library Warehouse Charge");
+    const descriptionBounds = await page.locator("#description").boundingBox();
+    const amountBounds = await page.locator("#defaultAmountRupees").boundingBox();
+    expect(descriptionBounds).not.toBeNull();
+    expect(amountBounds).not.toBeNull();
+    expect(Math.abs(descriptionBounds!.y - amountBounds!.y)).toBeLessThan(2);
     await page.locator("#sacCode").fill("996729");
     await page.locator("#defaultAmountRupees").fill("1200");
     const savePartPromise = page.waitForResponse(
@@ -543,6 +616,29 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
   test("mocked Google OAuth new user goes to /onboarding and then /dashboard", async ({ page }) => {
     const tag = nextTag("google");
     const googleEmail = `${tag}@gmail.com`;
+    let onboardingTenantId = "";
+    await page.route("**/api/drive/status", (route) =>
+      route.fulfill({
+        json: {
+          connected: true,
+          accountEmail: "drive-owner@example.com",
+          authStatus: "CONNECTED",
+          uploads: { pending: 0, paused: 0, retryable: 0, uploaded: 0, failed: 0 },
+        },
+      }),
+    );
+    await page.route("**/api/drive/oauth/start*", (route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: '<script>window.location.replace("/onboarding?drive=connected");</script>',
+      });
+    });
+    await page.route("**/api/company/onboarding/complete", (route) =>
+      route.fulfill({
+        json: { tenantId: onboardingTenantId, onboardingComplete: true },
+      }),
+    );
     await setMockGoogleIdentity({
       sub: `google-${tag}`,
       email: googleEmail,
@@ -569,6 +665,16 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.locator("#highCourtCity").fill("Delhi");
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
+    const profileSave = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/company/profile") && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    const profilePayload = (await (await profileSave).json()) as { tenantId?: string };
+    onboardingTenantId = profilePayload.tenantId ?? "";
+    await page.getByRole("link", { name: /Google Drive/ }).click();
+    await page.waitForURL((url) => url.searchParams.get("drive") === "connected", { timeout: 20000 });
+    await page.getByText("Google Drive is connected.").waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Finish setup" }).click();
     await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
   });
