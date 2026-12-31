@@ -1,8 +1,7 @@
 import { PaymentsWorkspace } from "@/components/payments/payments-workspace";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
-import { getPaymentPageData } from "@/services/payment.service";
-import { listRecipientOptions } from "@/services/recipient.service";
+import { getPaymentPageData, getPaymentsOverview } from "@/services/payment.service";
 
 type SearchParams = Promise<{ recipientId?: string | string[] }>;
 
@@ -14,9 +13,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
   const ctx = await getTenantContext();
   const params = await searchParams;
   const recipientId = first(params.recipientId);
-  const [recipients, data] = await Promise.all([
-    listRecipientOptions(ctx),
+  const [data, overview] = await Promise.all([
     recipientId ? getPaymentPageData(ctx, recipientId) : Promise.resolve(null),
+    getPaymentsOverview(ctx),
   ]);
 
   return (
@@ -35,9 +34,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
         </p>
       )}
       <PaymentsWorkspace
-        recipients={recipients}
         initialRecipientId={recipientId}
         initialData={data}
+        initialOverview={overview}
         canManage={hasRole(ctx.role, "ADMIN")}
       />
     </div>

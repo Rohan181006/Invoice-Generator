@@ -10,6 +10,7 @@ export function Dialog({
   onOpenChange,
   children,
   className,
+  overlayClassName,
   portal = true,
   hideClose = false,
 }: {
@@ -17,6 +18,7 @@ export function Dialog({
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
   className?: string;
+  overlayClassName?: string;
   portal?: boolean;
   hideClose?: boolean;
 }) {
@@ -42,7 +44,10 @@ export function Dialog({
       role="dialog"
       aria-modal="true"
       onClick={() => onOpenChange(false)}
-      className="no-print fixed inset-0 z-[100] flex items-center justify-center bg-[var(--scrim)] p-4 backdrop-blur-[2px]"
+      className={cn(
+        "no-print fixed inset-0 z-[100] flex items-center justify-center bg-[var(--scrim)] p-4 backdrop-blur-[2px]",
+        overlayClassName,
+      )}
     >
       <div
         onClick={(event) => event.stopPropagation()}

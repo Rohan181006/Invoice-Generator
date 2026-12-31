@@ -57,6 +57,24 @@ export type PaymentPageData = {
   }>;
 };
 
+export type PaymentsOverview = {
+  totals: {
+    totalInvoicedRupees: number;
+    receivedRupees: number;
+    outstandingRupees: number;
+  };
+  recipients: Array<{
+    recipientId: string;
+    recipientName: string;
+    invoiceCount: number;
+    totalInvoicedRupees: number;
+    receivedRupees: number;
+    outstandingRupees: number;
+    availableCreditRupees: number;
+    status: "PAID" | "PARTIAL" | "UNPAID" | "NO_INVOICES";
+  }>;
+};
+
 function fingerprint(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -773,5 +791,155 @@ export async function getPaymentPageData(
       };
     }),
     receipts: receiptRows,
+  };
+}
+
+export async function getPaymentsOverview(ctx: TenantContext): Promise<PaymentsOverview> {
+  await connectToDatabase();
+  const tenant = tenantId(ctx);
+  const [recipients, invoices, receipts, applications] = await Promise.all([
+    RecipientModel.find({ tenantId: tenant })
+      .select("_id name archivedAt")
+      .sort({ name: 1, _id: 1 })
+      .lean(),
+    InvoiceModel.find({
+      tenantId: tenant,
+      status: "FINAL",
+      isDeleted: false,
+    })
+      .select("_id recipientId invoiceNumber totals.grandTotal totals.advancePaid payments paymentMigrationState")
+      .lean(),
+    PaymentReceiptModel.find({ tenantId: tenant })
+      .select("recipientId amountReceived unallocatedCredit")
+      .lean(),
+    PaymentCreditApplicationModel.find({ tenantId: tenant })
+      .select("recipientId amountApplied")
+      .lean(),
+  ]);
+
+  const recipientTotals = new Map<
+    string,
+    {
+      invoiceCount: number;
+      invoiced: number;
+      advancePaid: number;
+      embeddedPayments: number;
+      outstanding: number;
+      paidInvoices: number;
+      hasInvoicePayments: boolean;
+    }
+  >();
+  for (const recipient of recipients) {
+    recipientTotals.set(recipient._id.toString(), {
+      invoiceCount: 0,
+      invoiced: 0,
+      advancePaid: 0,
+      embeddedPayments: 0,
+      outstanding: 0,
+      paidInvoices: 0,
+      hasInvoicePayments: false,
+    });
+  }
+
+  const legacyPaymentIds = invoices
+    .filter((invoice) => invoice.paymentMigrationState !== "MIGRATED")
+    .flatMap((invoice) => invoice.payments.map((payment) => payment._id));
+  const migratedAllocations = legacyPaymentIds.length
+    ? await PaymentAllocationModel.find({
+        tenantId: tenant,
+        sourcePaymentId: { $in: legacyPaymentIds },
+      })
+        .select("sourcePaymentId")
+        .lean()
+    : [];
+  const migratedPaymentIds = new Set(
+    migratedAllocations.map((allocation) => allocation.sourcePaymentId?.toString()).filter(Boolean),
+  );
+
+  let totalInvoicedPaise = 0;
+  let outstandingPaise = 0;
+  for (const invoice of invoices) {
+    const recipient = recipientTotals.get(invoice.recipientId.toString());
+    if (!recipient) continue;
+    const advancePaid = invoice.totals.advancePaid ?? 0;
+    const embeddedPayments = invoice.payments.reduce((sum, payment) => {
+      if (invoice.paymentMigrationState === "MIGRATED") return sum;
+      if (migratedPaymentIds.has(payment._id.toString())) return sum;
+      return sum + payment.amount;
+    }, 0);
+    const paid = advancePaid + invoice.payments.reduce((sum, payment) => sum + payment.amount, 0);
+    const balance = Math.max(0, invoice.totals.grandTotal - paid);
+    recipient.invoiceCount += 1;
+    recipient.invoiced += invoice.totals.grandTotal;
+    recipient.advancePaid += advancePaid;
+    recipient.embeddedPayments += embeddedPayments;
+    recipient.outstanding += balance;
+    if (balance === 0) recipient.paidInvoices += 1;
+    if (paid > 0) recipient.hasInvoicePayments = true;
+    totalInvoicedPaise += invoice.totals.grandTotal;
+    outstandingPaise += balance;
+  }
+
+  const receivedByRecipient = new Map<string, number>();
+  const creditByRecipient = new Map<string, number>();
+  let receiptTotalPaise = 0;
+  for (const receipt of receipts) {
+    const id = receipt.recipientId.toString();
+    receivedByRecipient.set(id, (receivedByRecipient.get(id) ?? 0) + receipt.amountReceived);
+    creditByRecipient.set(id, (creditByRecipient.get(id) ?? 0) + receipt.unallocatedCredit);
+    receiptTotalPaise += receipt.amountReceived;
+  }
+  const appliedCreditByRecipient = new Map<string, number>();
+  for (const application of applications) {
+    const id = application.recipientId.toString();
+    appliedCreditByRecipient.set(
+      id,
+      (appliedCreditByRecipient.get(id) ?? 0) + application.amountApplied,
+    );
+  }
+
+  const resultRecipients = recipients.map((recipient) => {
+    const id = recipient._id.toString();
+    const totals = recipientTotals.get(id)!;
+    const received =
+      totals.advancePaid +
+      totals.embeddedPayments +
+      (receivedByRecipient.get(id) ?? 0);
+    const status: PaymentsOverview["recipients"][number]["status"] =
+      totals.invoiceCount === 0
+        ? "NO_INVOICES"
+        : totals.paidInvoices === totals.invoiceCount
+          ? "PAID"
+          : totals.hasInvoicePayments
+            ? "PARTIAL"
+            : "UNPAID";
+    return {
+      recipientId: id,
+      recipientName: recipient.name,
+      invoiceCount: totals.invoiceCount,
+      totalInvoicedRupees: paiseToRupees(totals.invoiced),
+      receivedRupees: paiseToRupees(received),
+      outstandingRupees: paiseToRupees(totals.outstanding),
+      availableCreditRupees: paiseToRupees(
+        Math.max(
+          0,
+          (creditByRecipient.get(id) ?? 0) - (appliedCreditByRecipient.get(id) ?? 0),
+        ),
+      ),
+      status,
+    };
+  });
+  const receivedPaise =
+    invoices.reduce((sum, invoice) => sum + (invoice.totals.advancePaid ?? 0), 0) +
+    receiptTotalPaise +
+    [...recipientTotals.values()].reduce((sum, value) => sum + value.embeddedPayments, 0);
+
+  return {
+    totals: {
+      totalInvoicedRupees: paiseToRupees(totalInvoicedPaise),
+      receivedRupees: paiseToRupees(receivedPaise),
+      outstandingRupees: paiseToRupees(outstandingPaise),
+    },
+    recipients: resultRecipients,
   };
 }
