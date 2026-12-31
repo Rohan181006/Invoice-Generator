@@ -90,8 +90,8 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <AuthLayout
-      title="Welcome back"
-      subtitle="Sign in to manage your invoices"
+      title="Sign in"
+      subtitle="Continue with your email and password."
       embedded={embedded}
     >
       {!embedded && (

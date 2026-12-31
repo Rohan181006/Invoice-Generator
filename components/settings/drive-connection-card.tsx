@@ -10,7 +10,7 @@ type DriveStatus = {
   accountEmail?: string;
   connectedAt?: string;
   authStatus?: "CONNECTED" | "REAUTH_REQUIRED";
-  uploads?: { pending: number; failed: number };
+  uploads?: { pending: number; paused: number; retryable: number; uploaded: number; failed: number };
 };
 
 type DriveRetryResult = {
@@ -90,7 +90,7 @@ export function DriveConnectionCard({ canManage }: { canManage: boolean }) {
       setMessage(
         payload.reconnectRequired
           ? "Reconnect Google Drive before retrying uploads."
-          : `Uploads retried. ${payload.uploaded} uploaded.`,
+          : `Uploads queued for retry. ${payload.attempted} scheduled.`,
       );
       await refreshStatus();
     } catch (error) {
@@ -128,9 +128,13 @@ export function DriveConnectionCard({ canManage }: { canManage: boolean }) {
               </p>
             )}
             {uploadSummary && (
-              <p className="text-sm text-muted-foreground">
-                {uploadSummary.pending} pending uploads; {uploadSummary.failed} failed uploads.
-              </p>
+              <ul aria-label="Invoice PDF upload status" className="space-y-1 text-sm text-muted-foreground">
+                <li>{uploadSummary.pending} pending uploads</li>
+                <li>{uploadSummary.paused} paused uploads</li>
+                <li>{uploadSummary.retryable} retryable uploads</li>
+                <li>{uploadSummary.uploaded} uploaded PDFs</li>
+                <li>{uploadSummary.failed} terminally failed uploads</li>
+              </ul>
             )}
           </div>
         ) : (
@@ -147,7 +151,10 @@ export function DriveConnectionCard({ canManage }: { canManage: boolean }) {
               </Button>
             ) : (
               <>
-                {((uploadSummary?.pending ?? 0) > 0 || (uploadSummary?.failed ?? 0) > 0) && (
+                {((uploadSummary?.pending ?? 0) > 0 ||
+                  (uploadSummary?.paused ?? 0) > 0 ||
+                  (uploadSummary?.retryable ?? 0) > 0 ||
+                  (uploadSummary?.failed ?? 0) > 0) && (
                   <Button type="button" variant="outline" disabled={busy} onClick={retryUploads}>
                     Retry uploads
                   </Button>

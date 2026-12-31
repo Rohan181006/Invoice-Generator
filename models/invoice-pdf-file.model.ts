@@ -1,7 +1,7 @@
 import { Schema, model, models, type Model, type Types } from "mongoose";
 import { applyTenantPlugin } from "@/lib/tenancy/plugin";
 
-export const INVOICE_PDF_STATES = ["PENDING", "UPLOADED", "FAILED", "DELETED"] as const;
+export const INVOICE_PDF_STATES = ["PENDING", "PAUSED", "UPLOADED", "FAILED", "DELETED"] as const;
 export type InvoicePdfState = (typeof INVOICE_PDF_STATES)[number];
 
 export interface IInvoicePdfFile {
@@ -9,7 +9,7 @@ export interface IInvoicePdfFile {
   tenantId: Types.ObjectId;
   invoiceId: Types.ObjectId;
   versionKey: string;
-  connectionId: Types.ObjectId;
+  connectionId?: Types.ObjectId;
   driveFileId: string;
   filename: string;
   state: InvoicePdfState;
@@ -28,7 +28,7 @@ const invoicePdfFileSchema = new Schema<IInvoicePdfFile>(
   {
     invoiceId: { type: Schema.Types.ObjectId, ref: "Invoice", required: true },
     versionKey: { type: String, required: true, trim: true },
-    connectionId: { type: Schema.Types.ObjectId, ref: "DriveConnection", required: true },
+    connectionId: { type: Schema.Types.ObjectId, ref: "DriveConnection" },
     driveFileId: { type: String, default: "", trim: true },
     filename: { type: String, required: true, trim: true },
     state: { type: String, enum: INVOICE_PDF_STATES, required: true, default: "PENDING" },

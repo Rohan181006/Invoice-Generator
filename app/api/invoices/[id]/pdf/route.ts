@@ -12,12 +12,10 @@ import { getTenantContext } from "@/lib/tenancy/context";
 import { scopedFindById, toObjectId } from "@/lib/tenancy/scope";
 import { InvoiceModel } from "@/models/invoice.model";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
-import { uploadInvoicePdfToDrive } from "@/lib/drive/invoice-pdfs";
+import { invoicePdfVersionKey } from "@/lib/drive/invoice-pdfs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const RENDER_VERSION = "pdf-v3";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -31,26 +29,6 @@ function isBrowserMissing(error: unknown): boolean {
     message.includes("Executable doesn't exist") ||
     message.includes("Please run the following command to download new browsers")
   );
-}
-
-async function uploadFinalizedPdfBestEffort(
-  tenantId: string,
-  invoiceId: string,
-  invoiceNumber: string,
-  versionKey: string,
-  bytes: Buffer,
-): Promise<void> {
-  try {
-    await uploadInvoicePdfToDrive({
-      tenantId,
-      invoiceId,
-      versionKey,
-      filename: `${safeFilename(invoiceNumber)}.pdf`,
-      bytes,
-    });
-  } catch {
-    // Google Drive is optional; local PDF delivery must remain successful.
-  }
 }
 
 export async function GET(_request: NextRequest, { params }: RouteContext) {
@@ -70,7 +48,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       throw new NotFoundError("Invoice not found");
     }
 
-    const versionKey = `${RENDER_VERSION}-${meta.status}-${new Date(meta.updatedAt).getTime()}`;
+    const versionKey = invoicePdfVersionKey(meta.status, meta.updatedAt);
     // Legacy documents may still resolve missing snapshot fields from the live profile.
     const cacheable = meta.status === "FINAL" && Boolean(meta.snapshotVersion);
     if (cacheable) {
@@ -78,13 +56,6 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
         getCachedInvoicePdf(ctx, id, versionKey),
       );
       if (cached) {
-        await uploadFinalizedPdfBestEffort(
-          ctx.tenantId,
-          id,
-          meta.invoiceNumber ?? "invoice",
-          versionKey,
-          cached,
-        );
         return new NextResponse(new Uint8Array(cached), {
           status: 200,
           headers: {
@@ -134,13 +105,6 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
           saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
         );
       }
-      await uploadFinalizedPdfBestEffort(
-        ctx.tenantId,
-        id,
-        model.invoiceNumber,
-        versionKey,
-        pdf,
-      );
     }
 
     return new NextResponse(new Uint8Array(pdf), {

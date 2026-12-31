@@ -10,6 +10,7 @@ import {
 } from "@/lib/drive/client";
 import { DriveConnectionModel } from "@/models/drive-connection.model";
 import { DriveOAuthStateModel } from "@/models/drive-oauth-state.model";
+import { InvoicePdfFileModel } from "@/models/invoice-pdf-file.model";
 import { TenantModel } from "@/models/tenant.model";
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
@@ -112,6 +113,13 @@ export async function exchangeDriveAuthorizationCode(input: {
     { _id: tenantObjectId },
     { $set: { activeDriveConnectionId: connection._id, driveAuthorizedAt: new Date() } },
   );
+  await InvoicePdfFileModel.updateMany(
+    { tenantId: tenantObjectId, state: "PAUSED" },
+    {
+      $set: { state: "PENDING", connectionId: connection._id, lastError: "" },
+      $unset: { nextAttemptAt: "", lockToken: "", lockExpiresAt: "" },
+    },
+  );
 
   return { connectionId: connection._id.toString(), accountEmail };
 }
@@ -145,9 +153,21 @@ export async function getDriveConnectionStatus(
 
 export async function disconnectDriveForTenant(tenantId: string): Promise<void> {
   await connectToDatabase();
+  const pauseQueuedUploads = async () => {
+    await InvoicePdfFileModel.updateMany(
+      { tenantId, state: { $in: ["PENDING", "FAILED"] } },
+      {
+        $set: { state: "PAUSED", lastError: "" },
+        $unset: { connectionId: "", nextAttemptAt: "", lockToken: "", lockExpiresAt: "" },
+      },
+    );
+  };
   const tenant = await TenantModel.findById(tenantId).select("activeDriveConnectionId").lean();
   const connectionId = tenant?.activeDriveConnectionId?.toString();
-  if (!connectionId) return;
+  if (!connectionId) {
+    await pauseQueuedUploads();
+    return;
+  }
 
   const connection = await DriveConnectionModel.findOne({
     _id: connectionId,
@@ -160,6 +180,7 @@ export async function disconnectDriveForTenant(tenantId: string): Promise<void> 
     .lean();
   if (!connection) {
     await TenantModel.updateOne({ _id: tenantId }, { $unset: { activeDriveConnectionId: "" } });
+    await pauseQueuedUploads();
     return;
   }
 
@@ -181,6 +202,7 @@ export async function disconnectDriveForTenant(tenantId: string): Promise<void> 
     },
   );
   await TenantModel.updateOne({ _id: tenantId }, { $unset: { activeDriveConnectionId: "" } });
+  await pauseQueuedUploads();
 }
 
 export async function getDriveRefreshToken(connectionId: string, tenantId: string): Promise<string> {

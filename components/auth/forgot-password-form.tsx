@@ -62,6 +62,7 @@ export function ForgotPasswordForm({ embedded = false }: { embedded?: boolean })
       title="Forgot your password?"
       subtitle="Enter your email and we'll send you a verification code"
       embedded={embedded}
+      recovery
     >
       <AuthToast
         message={serverError}

@@ -1,104 +1,93 @@
 "use client";
 
-import { AlertCircle, Check, CheckCircle2, Loader2, X, type LucideIcon } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, X, type LucideIcon } from "lucide-react";
 import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
-import { PublicFooter } from "@/components/legal/public-footer";
 import { FieldError } from "@/components/ui/field-error";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
-
-function ProductLogoMark({ size }: { size: "sm" | "lg" }) {
-  return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-[8px] bg-brand-mark text-brand-mark-foreground shadow-soft",
-        size === "lg" ? "h-14 w-14" : "h-10 w-10",
-      )}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        className={cn("fill-current", size === "lg" ? "h-7 w-7" : "h-5 w-5")}
-        aria-hidden="true"
-      >
-        <path d="M12 2L14.5 7.5L12 10L9.5 7.5L12 2ZM12 14L14.5 16.5L12 22L9.5 16.5L12 14ZM2 12L7.5 9.5L10 12L7.5 14.5L2 12ZM14 12L16.5 9.5L22 12L16.5 14.5L14 12Z" />
-      </svg>
-    </span>
-  );
-}
-
-const FEATURES = [
-  "GST-ready calculations",
-  "Saved particulars per client",
-  "One-click PDF",
-] as const;
 
 export function AuthLayout({
   title,
   subtitle,
   embedded = false,
+  recovery = false,
   children,
 }: {
   title: string;
   subtitle: string;
   embedded?: boolean;
+  recovery?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "grid w-full bg-[var(--auth-right-bg)] text-foreground lg:grid-cols-2",
-        embedded ? "min-h-[680px] overflow-hidden rounded-[24px] border border-border" : "min-h-screen",
-      )}
-    >
-      {/* Left column: Option C rail brand panel */}
-      <section className="bg-auth-brand-panel hidden items-center px-12 py-10 lg:flex xl:pl-[100px] xl:pr-14">
-        <div className="max-w-[480px]">
-          <ProductLogoMark size="lg" />
-          <p className="mt-5 text-xs font-bold uppercase tracking-[0.2em] text-candle">
-            INVOICE STUDIO
-          </p>
-          <h2 className="mt-3 text-[40px] font-bold leading-[1.12] tracking-[-0.025em] text-candle xl:text-[44px]">
-            Send GST-ready invoices in minutes.
+    <div className={cn("min-h-screen bg-background text-foreground", embedded && "overflow-hidden rounded-[24px] border border-border")}>
+      <main className="grid min-h-screen lg:grid-cols-[43.1%_56.9%]">
+        <aside className={cn(
+          "hidden min-h-screen flex-col justify-center bg-[#1d1842] px-12 text-[#f4eff3] lg:flex xl:px-[72px]",
+          recovery && "lg:order-2",
+        )}>
+          <h2 className="max-w-[520px] font-display text-[40px] font-bold leading-[1.12] tracking-tight text-[#f4eff3]">
+            {recovery ? "Get back to your invoices." : "Invoice Studio"}
           </h2>
-          <p className="mt-4 text-[17px] leading-relaxed text-candle/85 xl:text-[18px]">
-            Create invoices, reuse particulars for each client, and download clean PDFs your clients
-            can trust.
+          <p className="mt-4 max-w-[520px] text-lg leading-[27px] text-candle/90">
+            {recovery
+              ? "Use the code sent to your email. Your company data stays in your workspace."
+              : "GST-ready invoicing, payments and A4 documents for Indian businesses."}
           </p>
-          <ul className="mt-7 space-y-2.5 text-sm text-candle/85">
-            {FEATURES.map((item) => (
-              <li key={item} className="flex items-center gap-2.5">
-                <Check className="h-4 w-4 shrink-0 text-candle" aria-hidden="true" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      {/* Right column: centered form */}
-      <section className="flex flex-col justify-between bg-[var(--auth-right-bg)]">
-        <div className="flex flex-1 items-center justify-center px-4 py-6 sm:px-8">
-          <div className="w-full max-w-[480px] lg:max-w-[560px]">
-            <div className="flex items-center justify-center gap-3">
-              <ProductLogoMark size="sm" />
-              <span className="text-[24px] font-semibold tracking-tight text-heading sm:text-[28px]">
-                Invoice Studio
-              </span>
+          {recovery && (
+            <div className="mt-7 rounded-[8px] bg-[#f1edf3] p-5 text-heading">
+              <p className="text-xs font-semibold">Account recovery</p>
+              <p className="mt-2 text-[28px] font-bold leading-tight">Email verification</p>
+              <p className="mt-3 border-t border-border pt-3 text-sm">
+                Check your work email for the code.
+              </p>
             </div>
+          )}
+        </aside>
 
-            <div className="mt-4 text-center">
-              <h1 className="text-[30px] font-bold leading-tight tracking-tight text-heading sm:text-[36px]">
+        <section className={cn(
+          "flex min-h-screen flex-col px-6 pb-8 pt-12 sm:px-10 lg:justify-center lg:px-12 lg:py-12",
+          recovery && "lg:order-1",
+        )}>
+          <Link
+            href="/"
+            className="mb-10 w-fit rounded-sm text-[28px] font-bold leading-none tracking-tight text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+          >
+            Invoice Studio
+          </Link>
+          <div className="mx-auto w-full max-w-[520px] rounded-[12px] border border-border bg-card p-0 lg:p-10">
+            <div className="mb-7">
+              <h1 className="text-[28px] font-bold leading-tight tracking-tight text-heading sm:text-[32px]">
                 {title}
               </h1>
-              <p className="mt-1.5 text-[15px] text-muted-foreground sm:text-[17px]">{subtitle}</p>
+              <p className="mt-1.5 text-sm text-muted-foreground sm:text-[15px]">{subtitle}</p>
             </div>
-
-            <div className="mt-6 rounded-[24px] border border-[var(--auth-card-border)] bg-[var(--auth-card-bg)] p-6 shadow-soft sm:p-10">
-              {children}
-            </div>
+            {children}
           </div>
-        </div>
-        {!embedded && <PublicFooter compact />}
-      </section>
+          {!embedded && (
+            <nav
+              aria-label="Legal navigation"
+              className="mx-auto mt-auto flex w-full max-w-[520px] flex-wrap gap-x-4 gap-y-2 pt-10 text-xs text-muted-foreground lg:mt-8 lg:justify-center lg:pt-0"
+            >
+              {[
+                { href: "/legal", label: "Legal center" },
+                { href: "/terms", label: "Terms" },
+                { href: "/privacy", label: "Privacy" },
+                { href: "/cookies", label: "Cookies" },
+                { href: "/security", label: "Security" },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+          )}
+        </section>
+      </main>
     </div>
   );
 }

@@ -117,8 +117,8 @@ export function SignUpForm({
 
   return (
     <AuthLayout
-      title="Create your account"
-      subtitle="Start sending professional invoices today"
+      title="Create account"
+      subtitle="Create your account with your email and password."
       embedded={embedded}
     >
       <AuthToast

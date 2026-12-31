@@ -8,6 +8,7 @@ import { ConflictError, ForbiddenError } from "@/lib/errors";
 import type { AuthSessionUser } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
 import { AuditLogModel } from "@/models/audit-log.model";
+import { DriveConnectionModel } from "@/models/drive-connection.model";
 import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
 import type { SignupInput } from "@/schemas/auth";
@@ -77,17 +78,17 @@ export async function createTenantWithOwner(input: SignupInput, options?: { emai
   }
 }
 
-export async function completeOnboardingForUser(
+export async function saveOnboardingProfileForUser(
   authUser: AuthSessionUser,
   input: CompanyProfileInput,
-): Promise<{ profile: CompanyProfileValues; tenantId: string; onboardingComplete: boolean }> {
+): Promise<{ profile: CompanyProfileValues; tenantId: string; onboardingComplete: false }> {
   await connectToDatabase();
 
   if (!authUser.tenantId) {
     const tenant = await TenantModel.create({
       name: input.name,
       companyProfile: input,
-      onboardingCompleted: true,
+      onboardingCompleted: false,
     });
 
     const boundUser = await UserModel.findOneAndUpdate(
@@ -99,7 +100,7 @@ export async function completeOnboardingForUser(
         $set: {
           tenantId: tenant._id,
           role: "OWNER",
-          onboardingComplete: true,
+          onboardingComplete: false,
         },
       },
       { new: true },
@@ -127,7 +128,7 @@ export async function completeOnboardingForUser(
     return {
       profile: toCompanyProfileValues(tenant.companyProfile),
       tenantId,
-      onboardingComplete: true,
+      onboardingComplete: false,
     };
   }
 
@@ -140,11 +141,7 @@ export async function completeOnboardingForUser(
     userId: authUser.userId,
     role: authUser.role,
   };
-  const profile = await updateCompanyProfile(ctx, input, { completeOnboarding: true });
-  await UserModel.updateMany(
-    { tenantId: ctx.tenantId },
-    { $set: { onboardingComplete: true } },
-  );
+  const profile = await updateCompanyProfile(ctx, input);
 
   invalidateUserSessionCache(authUser.userId);
 
@@ -156,5 +153,56 @@ export async function completeOnboardingForUser(
     entityId: ctx.tenantId,
   });
 
-  return { profile, tenantId: ctx.tenantId, onboardingComplete: true };
+  return { profile, tenantId: ctx.tenantId, onboardingComplete: false };
+}
+
+export async function completeOnboardingForUser(
+  authUser: AuthSessionUser,
+): Promise<{ tenantId: string; onboardingComplete: true }> {
+  await connectToDatabase();
+  if (!authUser.tenantId) {
+    throw new ConflictError("Save your company profile before completing onboarding");
+  }
+  if (!hasRole(authUser.role, "ADMIN")) {
+    throw new ForbiddenError();
+  }
+
+  const tenant = await TenantModel.findById(authUser.tenantId)
+    .select("activeDriveConnectionId")
+    .lean();
+  const connectionId = tenant?.activeDriveConnectionId;
+  const connection = connectionId
+    ? await DriveConnectionModel.findOne({
+        _id: connectionId,
+        tenantId: new Types.ObjectId(authUser.tenantId),
+        isActive: true,
+        authStatus: { $ne: "REAUTH_REQUIRED" },
+      })
+        .select("_id")
+        .lean()
+    : null;
+  if (!connection) {
+    throw new ConflictError("Connect Google Drive before completing onboarding");
+  }
+
+  await TenantModel.updateOne(
+    { _id: authUser.tenantId },
+    { $set: { onboardingCompleted: true } },
+  );
+  await UserModel.updateMany(
+    { tenantId: authUser.tenantId },
+    { $set: { onboardingComplete: true } },
+  );
+  invalidateUserSessionCache(authUser.userId);
+  safeRevalidateTag(companyTag(authUser.tenantId));
+  safeRevalidateTag(dashboardTag(authUser.tenantId));
+  await writeAuditLog({
+    tenantId: authUser.tenantId,
+    userId: authUser.userId,
+    action: "COMPLETE_ONBOARDING",
+    entity: "Tenant",
+    entityId: authUser.tenantId,
+  });
+
+  return { tenantId: authUser.tenantId, onboardingComplete: true };
 }

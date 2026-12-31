@@ -261,6 +261,25 @@ function createControlServer({ smtp, identityState, mongoUri }) {
       res.end(JSON.stringify({ ok: true }));
       return;
     }
+    if (req.method === "POST" && url.pathname === "/onboarding/complete") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (!mongoose.Types.ObjectId.isValid(data.tenantId)) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid tenantId" }));
+        return;
+      }
+      const tenantId = new mongoose.Types.ObjectId(data.tenantId);
+      const db = mongoose.connection.db;
+      const [tenantResult, userResult] = await Promise.all([
+        db.collection("tenants").updateOne({ _id: tenantId }, { $set: { onboardingCompleted: true } }),
+        db.collection("users").updateMany({ tenantId }, { $set: { onboardingComplete: true } }),
+      ]);
+      res.writeHead(tenantResult.matchedCount ? 200 : 404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: tenantResult.matchedCount > 0, usersUpdated: userResult.modifiedCount }));
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/oidc/identity") {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);

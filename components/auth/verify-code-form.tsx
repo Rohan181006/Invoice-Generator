@@ -220,6 +220,7 @@ function VerifyCodeInner({
       title="Check your email"
       subtitle={`We sent a 6-digit code to ${maskEmailDisplay(email)}`}
       embedded={embedded}
+      recovery
     >
       <AuthToast
         message={resendToast}

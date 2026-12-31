@@ -110,8 +110,41 @@ export async function signUpAndOnboardViaUi(
     stateCode?: string;
     stateName?: string;
     uploadAssets?: boolean;
+    driveAuthorization?: "complete" | "cancelled";
   },
 ): Promise<void> {
+  let driveConnected = false;
+  let onboardingTenantId = "";
+  const driveAuthorization = opts.driveAuthorization ?? "complete";
+  await page.route("**/api/drive/status", (route) =>
+    route.fulfill({
+      json: {
+        connected: driveAuthorization === "complete",
+        ...(driveAuthorization === "complete"
+          ? { accountEmail: "drive-owner@example.com", authStatus: "CONNECTED" }
+          : {}),
+        uploads: { pending: 0, paused: 0, retryable: 0, uploaded: 0, failed: 0 },
+      },
+    }),
+  );
+  await page.route("**/api/drive/oauth/start*", (route) => {
+    const driveState = driveAuthorization === "complete" ? "connected" : "authorization-cancelled";
+    driveConnected = driveAuthorization === "complete";
+    return route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: `<script>window.location.replace(${JSON.stringify(`/onboarding?drive=${driveState}`)});</script>`,
+    });
+  });
+  await page.route("**/api/company/onboarding/complete", async (route) => {
+    await route.fulfill({
+      status: driveConnected ? 200 : 409,
+      json: driveConnected
+        ? { tenantId: onboardingTenantId, onboardingComplete: true }
+        : { error: "Connect Google Drive before completing onboarding" },
+    });
+  });
+
   await page.goto("/sign-up");
   await page.getByLabel("Company name").fill(opts.companyName);
   await page.getByLabel("Full name").fill(opts.name);
@@ -158,6 +191,27 @@ export async function signUpAndOnboardViaUi(
       await up2;
     }
   }
+  const profileSave = page.waitForResponse(
+    (response) => response.url().includes("/api/company/profile") && response.request().method() === "PATCH",
+  );
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  const saveResponse = await profileSave;
+  const profilePayload = (await saveResponse.json()) as { tenantId?: string };
+  onboardingTenantId = profilePayload.tenantId ?? "";
+  await page.getByRole("heading", { name: "Google Drive", exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("link", { name: /Google Drive/ }).click();
+  await page.waitForURL((url) => url.searchParams.has("drive"), { timeout: 20000 });
+  if (driveAuthorization === "cancelled") return;
+
+  const completion = await fetch(`${CTRL_URL}/onboarding/complete`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tenantId: onboardingTenantId }),
+  });
+  if (!completion.ok) {
+    throw new Error(`Complete E2E onboarding fixture failed: ${completion.status}`);
+  }
+  await page.getByText("Google Drive is connected.").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Finish setup" }).click();
   await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
 }

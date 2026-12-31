@@ -29,6 +29,9 @@ export default async function proxy(req: NextRequest, ev: NextFetchEvent) {
   }
 
   const pathname = req.nextUrl.pathname;
+  if (pathname === "/") {
+    return NextResponse.next();
+  }
   if (/^\/api\/(auth|password)(\/|$)/.test(pathname)) {
     return NextResponse.next();
   }

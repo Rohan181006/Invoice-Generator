@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Types } from "mongoose";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { getCachedInvoicePdf } from "@/lib/gridfs/files";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import type { TenantContext } from "@/lib/tenancy/types";
 import { DriveConnectionModel } from "@/models/drive-connection.model";
@@ -16,6 +15,7 @@ import {
 
 const MAX_UPLOAD_ATTEMPTS = 5;
 const UPLOAD_LEASE_MS = 2 * 60 * 1000;
+const PDF_RENDER_VERSION = "pdf-v3";
 
 export type DrivePdfUploadResult = {
   state: "UPLOADED" | "ALREADY_UPLOADED" | "RETRY_SCHEDULED" | "REAUTH_REQUIRED" | "FAILED";
@@ -27,6 +27,16 @@ export type DrivePdfRetrySummary = {
   uploaded: number;
   retryScheduled: number;
   reconnectRequired: boolean;
+};
+
+export type ClaimedDrivePdfUploadJob = {
+  jobId: string;
+  tenantId: string;
+  invoiceId: string;
+  versionKey: string;
+  filename: string;
+  lockToken: string;
+  finalizedBy: string;
 };
 
 export type DriveUploadFailureCategory =
@@ -89,6 +99,257 @@ function duplicateKeyError(error: unknown): boolean {
 
 function retryDelayMs(attemptCount: number): number {
   return Math.min(60 * 60 * 1000, 30_000 * 2 ** Math.max(0, attemptCount - 1));
+}
+
+export function invoicePdfVersionKey(status: string, updatedAt: Date | number): string {
+  return `${PDF_RENDER_VERSION}-${status}-${new Date(updatedAt).getTime()}`;
+}
+
+function safeFilename(value: string): string {
+  return value.replace(/[^a-zA-Z0-9-_]/g, "_") || "invoice";
+}
+
+export async function ensureFinalizedInvoicePdfUploadJob(
+  ctx: TenantContext,
+  invoiceId: string,
+): Promise<{ jobId: string; tenantId: string; invoiceId: string; versionKey: string }> {
+  await connectToDatabase();
+  if (!Types.ObjectId.isValid(invoiceId)) throw new ValidationError("Invalid invoice ID");
+  const invoice = await InvoiceModel.findOne({
+    _id: new Types.ObjectId(invoiceId),
+    tenantId: ctx.tenantId,
+    status: "FINAL",
+    isDeleted: { $ne: true },
+  })
+    .select("invoiceNumber updatedAt")
+    .lean();
+  if (!invoice) throw new NotFoundError("Invoice not found");
+
+  const versionKey = invoicePdfVersionKey("FINAL", invoice.updatedAt ?? invoice._id.getTimestamp());
+  const tenant = await TenantModel.findById(ctx.tenantId).select("activeDriveConnectionId").lean();
+  const activeConnectionId = tenant?.activeDriveConnectionId?.toString();
+  const connection = activeConnectionId
+    ? await DriveConnectionModel.findOne({
+        _id: activeConnectionId,
+        tenantId: ctx.tenantId,
+        isActive: true,
+      })
+        .select("authStatus")
+        .lean()
+    : null;
+  const canUpload = Boolean(connection && connection.authStatus !== "REAUTH_REQUIRED");
+  const identity = {
+    tenantId: new Types.ObjectId(ctx.tenantId),
+    invoiceId: new Types.ObjectId(invoiceId),
+    versionKey,
+  };
+  const existing = await InvoicePdfFileModel.findOne(identity).select("_id state").lean();
+  if (existing) {
+    if (existing.state !== "UPLOADED") {
+      await InvoicePdfFileModel.updateOne(
+        { _id: existing._id, tenantId: ctx.tenantId, state: { $ne: "UPLOADED" } },
+        {
+          $set: {
+            state: canUpload ? "PENDING" : "PAUSED",
+            ...(canUpload ? { connectionId: activeConnectionId } : {}),
+            filename: `${safeFilename(invoice.invoiceNumber || invoiceId)}.pdf`,
+            lastError: "",
+          },
+          ...(!canUpload ? { $unset: { connectionId: "", nextAttemptAt: "" } } : {}),
+        },
+      );
+    }
+    return { jobId: existing._id.toString(), tenantId: ctx.tenantId, invoiceId, versionKey };
+  }
+
+  try {
+    const job = await InvoicePdfFileModel.create({
+      ...identity,
+      ...(canUpload ? { connectionId: new Types.ObjectId(activeConnectionId) } : {}),
+      filename: `${safeFilename(invoice.invoiceNumber || invoiceId)}.pdf`,
+      state: canUpload ? "PENDING" : "PAUSED",
+      attemptCount: 0,
+      lastError: "",
+    });
+    return { jobId: job._id.toString(), tenantId: ctx.tenantId, invoiceId, versionKey };
+  } catch (error) {
+    if (!duplicateKeyError(error)) throw error;
+    const job = await InvoicePdfFileModel.findOne(identity).select("_id").lean();
+    if (!job) throw error;
+    return { jobId: job._id.toString(), tenantId: ctx.tenantId, invoiceId, versionKey };
+  }
+}
+
+export async function claimDrivePdfUploadJob(input: {
+  jobId: string;
+  tenantId: string;
+  invoiceId: string;
+  versionKey: string;
+}): Promise<ClaimedDrivePdfUploadJob | null> {
+  await connectToDatabase();
+  if (!Types.ObjectId.isValid(input.jobId) || !Types.ObjectId.isValid(input.invoiceId) ||
+      !Types.ObjectId.isValid(input.tenantId)) return null;
+  const now = new Date();
+  const tenant = await TenantModel.findById(input.tenantId).select("activeDriveConnectionId").lean();
+  const connectionId = tenant?.activeDriveConnectionId?.toString();
+  const connection = connectionId
+    ? await DriveConnectionModel.findOne({
+        _id: connectionId,
+        tenantId: input.tenantId,
+        isActive: true,
+        authStatus: { $ne: "REAUTH_REQUIRED" },
+      })
+        .select("_id")
+        .lean()
+    : null;
+  if (!connection) {
+    await InvoicePdfFileModel.updateOne(
+      {
+        _id: input.jobId,
+        tenantId: input.tenantId,
+        invoiceId: input.invoiceId,
+        versionKey: input.versionKey,
+        state: { $ne: "UPLOADED" },
+      },
+      {
+        $set: { state: "PAUSED", lastError: "" },
+        $unset: { lockToken: "", lockExpiresAt: "", connectionId: "", nextAttemptAt: "" },
+      },
+    );
+    return null;
+  }
+  const invoice = await InvoiceModel.findOne({
+    _id: input.invoiceId,
+    tenantId: input.tenantId,
+    status: "FINAL",
+    isDeleted: { $ne: true },
+  })
+    .select("finalizedBy")
+    .lean();
+  if (!invoice?.finalizedBy) return null;
+  const lockToken = randomBytes(16).toString("hex");
+  const job = await InvoicePdfFileModel.findOneAndUpdate(
+    {
+      _id: input.jobId,
+      tenantId: input.tenantId,
+      invoiceId: input.invoiceId,
+      versionKey: input.versionKey,
+      state: { $in: ["PENDING", "FAILED"] },
+      attemptCount: { $lt: MAX_UPLOAD_ATTEMPTS },
+      $and: [
+        { $or: [{ lockExpiresAt: { $exists: false } }, { lockExpiresAt: { $lte: now } }] },
+        { $or: [{ nextAttemptAt: { $exists: false } }, { nextAttemptAt: { $lte: now } }] },
+      ],
+    },
+    {
+      $set: {
+        state: "PENDING",
+        connectionId: connection._id,
+        lockToken,
+        lockExpiresAt: new Date(now.getTime() + UPLOAD_LEASE_MS),
+        lastAttemptAt: now,
+      },
+      $unset: { lastError: "", nextAttemptAt: "" },
+    },
+    { new: true },
+  )
+    .select("filename")
+    .lean();
+  if (!job) return null;
+  return {
+    jobId: input.jobId,
+    tenantId: input.tenantId,
+    invoiceId: input.invoiceId,
+    versionKey: input.versionKey,
+    filename: job.filename,
+    lockToken,
+    finalizedBy: invoice.finalizedBy.toString(),
+  };
+}
+
+export async function renewDrivePdfUploadLease(
+  job: Pick<ClaimedDrivePdfUploadJob, "jobId" | "tenantId" | "lockToken">,
+): Promise<boolean> {
+  await connectToDatabase();
+  const result = await InvoicePdfFileModel.updateOne(
+    { _id: job.jobId, tenantId: job.tenantId, lockToken: job.lockToken, state: "PENDING" },
+    { $set: { lockExpiresAt: new Date(Date.now() + UPLOAD_LEASE_MS) } },
+  );
+  return result.modifiedCount === 1;
+}
+
+export async function releaseDrivePdfUploadLease(
+  job: Pick<ClaimedDrivePdfUploadJob, "jobId" | "tenantId" | "lockToken">,
+): Promise<void> {
+  await InvoicePdfFileModel.updateOne(
+    { _id: job.jobId, tenantId: job.tenantId, lockToken: job.lockToken, state: "PENDING" },
+    { $unset: { lockToken: "", lockExpiresAt: "" } },
+  );
+}
+
+export async function markDrivePdfRenderFailed(
+  job: Pick<ClaimedDrivePdfUploadJob, "jobId" | "tenantId" | "lockToken">,
+): Promise<void> {
+  const row = await InvoicePdfFileModel.findOne({
+    _id: job.jobId,
+    tenantId: job.tenantId,
+    lockToken: job.lockToken,
+    state: "PENDING",
+  })
+    .select("attemptCount")
+    .lean();
+  if (!row) return;
+  const attemptCount = row.attemptCount + 1;
+  const canRetry = attemptCount < MAX_UPLOAD_ATTEMPTS;
+  await InvoicePdfFileModel.updateOne(
+    { _id: job.jobId, tenantId: job.tenantId, lockToken: job.lockToken },
+    {
+      $set: {
+        state: "FAILED",
+        attemptCount,
+        lastError: "PDF_RENDER_FAILED",
+        ...(canRetry ? { nextAttemptAt: new Date(Date.now() + retryDelayMs(attemptCount)) } : {}),
+      },
+      $unset: { lockToken: "", lockExpiresAt: "" },
+    },
+  );
+}
+
+export async function dispatchDrivePdfUploadJob(job: {
+  jobId: string;
+  tenantId: string;
+  invoiceId: string;
+  versionKey: string;
+}): Promise<boolean> {
+  const secret = process.env.DRIVE_PDF_WORKER_SECRET?.trim();
+  const baseUrl = process.env.URL?.trim() || process.env.AUTH_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!secret || !baseUrl) return false;
+  try {
+    await connectToDatabase();
+    const pending = await InvoicePdfFileModel.findOne({
+      _id: job.jobId,
+      tenantId: job.tenantId,
+      invoiceId: job.invoiceId,
+      versionKey: job.versionKey,
+      state: "PENDING",
+    })
+      .select("_id")
+      .lean();
+    if (!pending) return false;
+    const response = await fetch(new URL("/.netlify/functions/drive-pdf-upload-background", baseUrl), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(job),
+      signal: AbortSignal.timeout(5_000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function getActiveDriveConnection(tenantId: string) {
@@ -331,34 +592,42 @@ export async function retryTenantDrivePdfUploads(
   limit = 10,
 ): Promise<DrivePdfRetrySummary> {
   await connectToDatabase();
-  const now = new Date();
-  const pending = await InvoicePdfFileModel.find({
+  const tenant = await TenantModel.findById(ctx.tenantId).select("activeDriveConnectionId").lean();
+  const connectionId = tenant?.activeDriveConnectionId?.toString();
+  const connection = connectionId
+    ? await DriveConnectionModel.findOne({
+        _id: connectionId,
+        tenantId: ctx.tenantId,
+        isActive: true,
+        authStatus: { $ne: "REAUTH_REQUIRED" },
+      })
+        .select("_id")
+        .lean()
+    : null;
+  if (!connection) {
+    await InvoicePdfFileModel.updateMany(
+      { tenantId: ctx.tenantId, state: { $in: ["PENDING", "FAILED"] } },
+      {
+        $set: { state: "PAUSED", lastError: "" },
+        $unset: { connectionId: "", nextAttemptAt: "", lockToken: "", lockExpiresAt: "" },
+      },
+    );
+    return { attempted: 0, uploaded: 0, retryScheduled: 0, reconnectRequired: true };
+  }
+
+  const eligible = await InvoicePdfFileModel.find({
     tenantId: ctx.tenantId,
     $or: [
-      {
-        state: "FAILED",
-        attemptCount: { $lt: MAX_UPLOAD_ATTEMPTS },
-        $and: [
-          {
-            $or: [
-              { nextAttemptAt: { $exists: false } },
-              { nextAttemptAt: { $lte: now } },
-            ],
-          },
-        ],
-      },
+      { state: { $in: ["PAUSED", "FAILED"] } },
       {
         state: "PENDING",
-        $or: [
-          { lockExpiresAt: { $exists: false } },
-          { lockExpiresAt: { $lte: now } },
-        ],
+        $or: [{ lockExpiresAt: { $exists: false } }, { lockExpiresAt: { $lte: new Date() } }],
       },
     ],
   })
-    .sort({ nextAttemptAt: 1, updatedAt: 1 })
+    .sort({ updatedAt: 1 })
     .limit(Math.max(1, Math.min(limit, 25)))
-    .select("invoiceId versionKey filename")
+    .select("_id tenantId invoiceId versionKey")
     .lean();
 
   const summary: DrivePdfRetrySummary = {
@@ -367,23 +636,63 @@ export async function retryTenantDrivePdfUploads(
     retryScheduled: 0,
     reconnectRequired: false,
   };
-  for (const file of pending) {
-    const bytes = await getCachedInvoicePdf(ctx, file.invoiceId.toString(), file.versionKey);
-    if (!bytes) continue;
-    summary.attempted += 1;
-    const result = await uploadInvoicePdf(
+  for (const job of eligible) {
+    const updated = await InvoicePdfFileModel.updateOne(
       {
+        _id: job._id,
         tenantId: ctx.tenantId,
-        invoiceId: file.invoiceId.toString(),
-        versionKey: file.versionKey,
-        filename: file.filename,
-        bytes,
+        state: { $ne: "UPLOADED" },
+        $or: [
+          { state: { $in: ["PAUSED", "FAILED"] } },
+          { state: "PENDING", $or: [{ lockExpiresAt: { $exists: false } }, { lockExpiresAt: { $lte: new Date() } }] },
+        ],
       },
-      true,
+      {
+        $set: {
+          state: "PENDING",
+          connectionId: connection._id,
+          attemptCount: 0,
+          lastError: "",
+        },
+        $unset: { nextAttemptAt: "", lockToken: "", lockExpiresAt: "" },
+      },
     );
-    if (result.state === "UPLOADED" || result.state === "ALREADY_UPLOADED") summary.uploaded += 1;
-    if (result.state === "RETRY_SCHEDULED") summary.retryScheduled += 1;
-    if (result.state === "REAUTH_REQUIRED") summary.reconnectRequired = true;
+    if (updated.modifiedCount !== 1) continue;
+    summary.attempted += 1;
+    if (!(await dispatchDrivePdfUploadJob({
+      jobId: job._id.toString(),
+      tenantId: ctx.tenantId,
+      invoiceId: job.invoiceId.toString(),
+      versionKey: job.versionKey,
+    }))) {
+      summary.retryScheduled += 1;
+    }
   }
   return summary;
+}
+
+export async function getTenantDrivePdfUploadCounts(tenantId: string): Promise<{
+  pending: number;
+  paused: number;
+  retryable: number;
+  uploaded: number;
+  failed: number;
+}> {
+  await connectToDatabase();
+  const [pending, paused, retryable, uploaded, failed] = await Promise.all([
+    InvoicePdfFileModel.countDocuments({ tenantId, state: "PENDING" }),
+    InvoicePdfFileModel.countDocuments({ tenantId, state: "PAUSED" }),
+    InvoicePdfFileModel.countDocuments({
+      tenantId,
+      state: "FAILED",
+      attemptCount: { $lt: MAX_UPLOAD_ATTEMPTS },
+    }),
+    InvoicePdfFileModel.countDocuments({ tenantId, state: "UPLOADED" }),
+    InvoicePdfFileModel.countDocuments({
+      tenantId,
+      state: "FAILED",
+      attemptCount: { $gte: MAX_UPLOAD_ATTEMPTS },
+    }),
+  ]);
+  return { pending, paused, retryable, uploaded, failed };
 }
