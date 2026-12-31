@@ -296,6 +296,15 @@ invoiceSchema.index(
 );
 invoiceSchema.index({ tenantId: 1, createdAt: -1 });
 invoiceSchema.index({ tenantId: 1, recipientId: 1, createdAt: -1 });
+invoiceSchema.index({
+  tenantId: 1,
+  recipientId: 1,
+  status: 1,
+  isDeleted: 1,
+  invoiceDate: 1,
+  invoiceNumber: 1,
+  _id: 1,
+});
 invoiceSchema.index({ tenantId: 1, status: 1 });
 invoiceSchema.index({ tenantId: 1, invoiceDate: -1 });
 invoiceSchema.index({ tenantId: 1, status: 1, invoiceDate: -1 });

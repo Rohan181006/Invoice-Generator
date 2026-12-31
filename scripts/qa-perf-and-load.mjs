@@ -80,6 +80,15 @@ async function measurePageVitals(page, route) {
       domReadyMs: nav ? Math.round(nav.domContentLoadedEventEnd - nav.fetchStart) : 0,
       lcpMs: Math.round(window.__qaVitals?.lcp || 0),
       cls: Number((window.__qaVitals?.cls || 0).toFixed(4)),
+      resourceCount: performance.getEntriesByType("resource").length,
+      slowestResources: performance
+        .getEntriesByType("resource")
+        .map((entry) => ({
+          path: new URL(entry.name).pathname,
+          durationMs: Math.round(entry.duration),
+        }))
+        .sort((a, b) => b.durationMs - a.durationMs)
+        .slice(0, 5),
     };
   });
 
@@ -113,6 +122,7 @@ async function main() {
     _id: tenantId,
     name: "Perf Freight Ltd",
     onboardingCompleted: true,
+    highCourtCity: "Delhi",
     companyProfile: {
       name: "Perf Freight Ltd",
       gstin: "07AABCS1429B1Z5",
@@ -122,6 +132,7 @@ async function main() {
       logoFileId: "",
       signatureFileId: "",
       jurisdiction: "Delhi",
+      highCourtCity: "Delhi",
       address: {
         line1: "Cargo Road",
         line2: "",
@@ -206,6 +217,7 @@ async function main() {
         gstType: "INTRA",
         gstTypeOverridden: false,
         status: isDraft ? "DRAFT" : "FINAL",
+        ...(!isDraft ? { snapshotVersion: 1 } : {}),
         paymentStatus: idx % 3 === 0 ? "PAID" : idx % 3 === 1 ? "PARTIAL" : "UNPAID",
         isDeleted: false,
         shipper: "Perf Shipper",
@@ -216,6 +228,7 @@ async function main() {
           name: "Perf Freight Ltd",
           gstin: "07AABCS1429B1Z5",
           pan: "AABCS1429B",
+          highCourtCity: "Delhi",
           email,
           phone: "9811011223",
           address: {
@@ -245,6 +258,7 @@ async function main() {
         shipmentRows: [],
         particulars: [
           {
+            _id: new mongoose.Types.ObjectId(),
             description: "Clearance Charges",
             sacCode: "996713",
             taxType: "TAXABLE",
@@ -287,6 +301,32 @@ async function main() {
   await db.collection("invoices").createIndex({ tenantId: 1, recipientId: 1, createdAt: -1 });
   await db.collection("invoices").createIndex({ tenantId: 1, status: 1 });
   await db.collection("invoices").createIndex({ tenantId: 1, invoiceDate: 1 });
+  const paymentInvoiceFilter = {
+    tenantId,
+    recipientId,
+    status: "FINAL",
+    isDeleted: false,
+  };
+  const paymentInvoiceSort = { invoiceDate: 1, invoiceNumber: 1, _id: 1 };
+  const paymentQueryBeforeIndex = await db
+    .collection("invoices")
+    .find(paymentInvoiceFilter)
+    .sort(paymentInvoiceSort)
+    .explain("executionStats");
+  await db.collection("invoices").createIndex({
+    tenantId: 1,
+    recipientId: 1,
+    status: 1,
+    isDeleted: 1,
+    invoiceDate: 1,
+    invoiceNumber: 1,
+    _id: 1,
+  });
+  const paymentQueryAfterIndex = await db
+    .collection("invoices")
+    .find(paymentInvoiceFilter)
+    .sort(paymentInvoiceSort)
+    .explain("executionStats");
 
   await mongoose.disconnect();
 
@@ -320,6 +360,7 @@ async function main() {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
 
+    const vitalsHome = await measurePageVitals(page, "/");
     // Sign in to obtain session cookie
     await page.goto(`${BASE_URL}/sign-in`, { waitUntil: "networkidle" });
     const vitalsSignIn = await measurePageVitals(page, "/sign-in");
@@ -331,36 +372,86 @@ async function main() {
     const vitalsDashboard = await measurePageVitals(page, "/dashboard");
     const vitalsInvoices = await measurePageVitals(page, "/invoices");
     const vitalsNewInvoice = await measurePageVitals(page, "/invoices/new");
+    const vitalsPayments = await measurePageVitals(page, "/payments");
+    const vitalsHomeWarm = await measurePageVitals(page, "/");
 
     const cookies = await ctx.cookies();
     const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
 
     // Measure 5,000-invoice latency for list, search, and dashboard
     async function timeFetch(label, p) {
-      const t0 = performance.now();
-      const res = await fetch(`${BASE_URL}${p}`, { headers: { Cookie: cookieHeader } });
-      await res.arrayBuffer();
-      return { label, status: res.status, ms: Math.round(performance.now() - t0) };
+      const samples = [];
+      let status = 0;
+      for (let sample = 0; sample < 3; sample += 1) {
+        const t0 = performance.now();
+        const res = await fetch(`${BASE_URL}${p}`, {
+          headers: { Cookie: cookieHeader, Origin: BASE_URL },
+        });
+        status = res.status;
+        await res.arrayBuffer();
+        samples.push(Math.round(performance.now() - t0));
+      }
+      const sorted = [...samples].sort((a, b) => a - b);
+      return { label, status, medianMs: sorted[1], samplesMs: samples };
     }
 
     const queryTimings = [
       await timeFetch("GET /api/invoices (5k seeded, page 1)", "/api/invoices?page=1&pageSize=20"),
       await timeFetch("GET /api/invoices?search=INV/2026-27/499", "/api/invoices?search=INV/2026-27/499&page=1&pageSize=20"),
       await timeFetch("GET /api/invoices?search=Priority", "/api/invoices?search=Priority&page=1&pageSize=20"),
+      await timeFetch("GET /api/payments/overview", "/api/payments/overview"),
+      await timeFetch(
+        "GET /api/payments (recipient workspace)",
+        `/api/payments?recipientId=${recipientId.toString()}`,
+      ),
       await timeFetch("GET /dashboard (5k seeded)", "/dashboard"),
     ];
 
-    // Warm finalized PDF once so GridFS cache HIT + live load can be tested
-    await fetch(`${BASE_URL}/api/invoices/${finalInvoiceId}/pdf`, {
-      headers: { Cookie: cookieHeader },
-    });
+    // Prime the finalized PDF, then verify the cache before concurrent load.
+    const pdfCacheWarm = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await fetch(`${BASE_URL}/api/invoices/${finalInvoiceId}/pdf`, {
+        headers: { Cookie: cookieHeader, Origin: BASE_URL },
+      });
+      const body = await response.text();
+      pdfCacheWarm.push({
+        status: response.status,
+        cache: response.headers.get("x-pdf-cache"),
+        body: response.status === 200 ? undefined : body.slice(0, 300),
+      });
+      if (attempt === 1 && (response.status !== 200 || response.headers.get("x-pdf-cache") !== "HIT")) {
+        throw new Error("Finalized PDF cache did not return a successful HIT after warmup");
+      }
+    }
+    if (process.env.PERF_PDF_PROBE_ONLY === "true") {
+      const draftResponse = await fetch(`${BASE_URL}/api/invoices/${draftInvoiceId}/pdf`, {
+        headers: { Cookie: cookieHeader, Origin: BASE_URL },
+      });
+      const draftBody = await draftResponse.text();
+      console.log(
+        JSON.stringify(
+          {
+            pdfCacheWarm,
+            draftPdf: {
+              status: draftResponse.status,
+              cache: draftResponse.headers.get("x-pdf-cache"),
+              body: draftResponse.status === 200 ? undefined : draftBody.slice(0, 300),
+            },
+          },
+          null,
+          2,
+        ),
+      );
+      await browser.close();
+      return;
+    }
 
     // Autocannon 50 concurrent connections on List endpoint (10s)
     const listLoad = await runAutocannon({
       url: `${BASE_URL}/api/invoices?page=1&pageSize=20`,
       connections: 50,
       duration: 10,
-      headers: { Cookie: cookieHeader },
+      headers: { Cookie: cookieHeader, Origin: BASE_URL },
     });
 
     // Autocannon 50 concurrent connections on Cached PDF endpoint (10s)
@@ -368,7 +459,7 @@ async function main() {
       url: `${BASE_URL}/api/invoices/${finalInvoiceId}/pdf`,
       connections: 50,
       duration: 10,
-      headers: { Cookie: cookieHeader },
+      headers: { Cookie: cookieHeader, Origin: BASE_URL },
     });
 
     // 100 real uncached PDF generations (4 concurrent x 25 batches) + RSS & Chromium zombie check
@@ -383,19 +474,30 @@ async function main() {
     const pdf100Start = performance.now();
     let pdf100Ok = 0;
     let pdf100Fail = 0;
+    const pdf100Statuses = {};
+    const pdf100FailureSamples = [];
     for (let batch = 0; batch < 25; batch += 1) {
       const results = await Promise.all(
         Array.from({ length: 4 }, async () => {
           const r = await fetch(`${BASE_URL}/api/invoices/${draftInvoiceId}/pdf`, {
-            headers: { Cookie: cookieHeader },
+            headers: { Cookie: cookieHeader, Origin: BASE_URL },
           });
-          await r.arrayBuffer();
-          return r.status;
+          const body = await r.text();
+          return { status: r.status, body };
         }),
       );
-      for (const s of results) {
-        if (s === 200) pdf100Ok += 1;
-        else pdf100Fail += 1;
+      for (const result of results) {
+        pdf100Statuses[result.status] = (pdf100Statuses[result.status] ?? 0) + 1;
+        if (result.status === 200) pdf100Ok += 1;
+        else {
+          pdf100Fail += 1;
+          if (pdf100FailureSamples.length < 3) {
+            pdf100FailureSamples.push({
+              status: result.status,
+              body: result.body.slice(0, 300),
+            });
+          }
+        }
       }
     }
     const pdf100TotalMs = Math.round(performance.now() - pdf100Start);
@@ -410,8 +512,38 @@ async function main() {
     ).length;
 
     const report = {
-      vitals: [vitalsSignIn, vitalsDashboard, vitalsInvoices, vitalsNewInvoice],
+      environment: {
+        node: process.version,
+        platform: process.platform,
+        browser: "Playwright Chromium",
+        database: "MongoMemoryServer; 5,000 seeded invoices",
+        viewport: "1440x900",
+      },
+      paymentInvoiceQueryPlan: {
+        beforeIndex: {
+          executionTimeMs: paymentQueryBeforeIndex.executionStats.executionTimeMillis,
+          documentsExamined: paymentQueryBeforeIndex.executionStats.totalDocsExamined,
+          keysExamined: paymentQueryBeforeIndex.executionStats.totalKeysExamined,
+          winningStage: paymentQueryBeforeIndex.queryPlanner.winningPlan,
+        },
+        afterIndex: {
+          executionTimeMs: paymentQueryAfterIndex.executionStats.executionTimeMillis,
+          documentsExamined: paymentQueryAfterIndex.executionStats.totalDocsExamined,
+          keysExamined: paymentQueryAfterIndex.executionStats.totalKeysExamined,
+          winningStage: paymentQueryAfterIndex.queryPlanner.winningPlan,
+        },
+      },
+      vitals: [
+        vitalsHome,
+        vitalsSignIn,
+        vitalsDashboard,
+        vitalsInvoices,
+        vitalsNewInvoice,
+        vitalsPayments,
+        vitalsHomeWarm,
+      ],
       seeded5kQueries: queryTimings,
+      pdfCacheWarm,
       load50ConcurrentList: {
         requestsTotal: listLoad.requests.total,
         rpsAvg: listLoad.requests.average,
@@ -437,6 +569,8 @@ async function main() {
       pdf100UncachedStress: {
         ok: pdf100Ok,
         failed: pdf100Fail,
+        statuses: pdf100Statuses,
+        failureSamples: pdf100FailureSamples,
         totalMs: pdf100TotalMs,
         serverRssBeforeMb: rssBeforeMb,
         serverRssAfterMb: rssAfterMb,
