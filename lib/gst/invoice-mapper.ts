@@ -268,7 +268,7 @@ export function toInvoiceFormValues(
     signatureEnabled: invoice.signatureEnabled,
     terms: mergeNotesIntoTerms(invoice.terms, invoice.notes),
     notes: "",
-    shipmentRows: invoice.shipmentRows.map((row) => ({
+    shipmentRows: (invoice.shipmentRows ?? []).map((row) => ({
       key: row._id?.toString(),
       beSbNo: row.beSbNo,
       beSbDate: row.beSbDate ?? "",

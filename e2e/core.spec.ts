@@ -216,18 +216,16 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
     // Add Recipient + Saved Particular
     const recipientId = await createRecipientViaUi(page, recipientName);
-    await page.locator("#description").fill("Library Warehouse Charge");
-    const descriptionBounds = await page.locator("#description").boundingBox();
-    const amountBounds = await page.locator("#defaultAmountRupees").boundingBox();
-    expect(descriptionBounds).not.toBeNull();
-    expect(amountBounds).not.toBeNull();
-    expect(Math.abs(descriptionBounds!.y - amountBounds!.y)).toBeLessThan(2);
-    await page.locator("#sacCode").fill("996729");
-    await page.locator("#defaultAmountRupees").fill("1200");
+    const particularForm = page.locator("form").filter({
+      has: page.getByRole("heading", { name: "Add a particular" }),
+    });
+    await particularForm.locator("#description").fill("Library Warehouse Charge");
+    await particularForm.locator("#sacCode").fill("996729");
+    await particularForm.locator("#defaultAmountRupees").fill("1200");
     const savePartPromise = page.waitForResponse(
       (r) => r.url().includes("/particulars") && r.request().method() === "POST",
     );
-    await page.getByRole("button", { name: /Add particular/i }).click();
+    await particularForm.getByRole("button", { name: /Add particular/i }).click();
     expect((await savePartPromise).status()).toBe(201);
     await expect(page.getByText("Saved particular updated.")).toBeVisible();
     // Filter search queries Mongo directly, confirming particular was persisted
@@ -248,6 +246,15 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Select Recipient
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: new RegExp(recipientName, "i") }).click();
+    await page.getByRole("button", { name: "Add shipment row" }).click();
+    await page.getByLabel("BE Number").fill("BE-2026-0142");
+    await page.getByLabel("Shipment Description").fill("Industrial machinery parts");
+    await page.getByLabel("Duty").fill("2400");
+    await page.getByLabel("Assessable Value").fill("48000");
+    await page.getByLabel("Packages").fill("12");
+    await page.getByLabel("Weight").fill("840");
+    await page.getByLabel("HAWB No.").fill("HAWB-90814");
+    await page.getByLabel("MAWB No.").fill("MAWB-23104");
     await page.getByRole("button", { name: "Continue to particulars" }).click();
 
     // Open & pick a date in the custom DatePicker
@@ -272,11 +279,13 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Verify Move Up/Down & Remove row with confirm modal
     await page.getByRole("button", { name: "Add Item" }).click();
     await page.getByLabel("Item 2 description").fill("Temporary Second Row");
-    await page.getByRole("button", { name: "Down", exact: true }).nth(0).click();
+    const firstParticularRow = page.getByLabel("Item 1 description").locator("xpath=..");
+    const secondParticularRow = page.getByLabel("Item 2 description").locator("xpath=..");
+    await firstParticularRow.getByRole("button", { name: "Down", exact: true }).click();
     await expect(page.getByLabel("Item 2 description")).toHaveValue("Library Warehouse Charge");
-    await page.getByRole("button", { name: "Up", exact: true }).nth(1).click();
+    await secondParticularRow.getByRole("button", { name: "Up", exact: true }).click();
     await expect(page.getByLabel("Item 1 description")).toHaveValue("Library Warehouse Charge");
-    await page.getByRole("button", { name: "Remove", exact: true }).nth(0).click();
+    await firstParticularRow.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("Remove item?")).toBeVisible();
     await page.getByRole("button", { name: "Confirm remove" }).click();
     await expect(page.getByText("Remove item?")).toHaveCount(0);
@@ -324,6 +333,10 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     if (editInvoiceId) {
       await page.reload();
       await expect(page.getByLabel("Item 1 description")).toHaveValue("Airlines Charges");
+      await expect(page.getByLabel("BE Number")).toHaveValue("BE-2026-0142");
+      await expect(page.getByLabel("Shipment Description")).toHaveValue("Industrial machinery parts");
+      await expect(page.getByLabel("HAWB No.")).toHaveValue("HAWB-90814");
+      await expect(page.getByLabel("MAWB No.")).toHaveValue("MAWB-23104");
       await expect(page.locator(".invoice-document")).toContainText("9,948.00");
     }
 

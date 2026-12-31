@@ -14,10 +14,10 @@ describe("shipment field labels", () => {
     "Assessable Value",
     "Packages",
     "Weight",
-    "HWAB No.",
-    "HWAB Date",
-    "MWAB No.",
-    "MWAB Date",
+    "HAWB No.",
+    "HAWB Date",
+    "MAWB No.",
+    "MAWB Date",
   ];
 
   it("defines exact display labels without changing stored shipment field names", () => {

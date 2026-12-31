@@ -6,8 +6,8 @@ export const SHIPMENT_FIELD_LABELS = {
   assessableValueRupees: "Assessable Value",
   packages: "Packages",
   weight: "Weight",
-  hawbNo: "HWAB No.",
-  hawbDate: "HWAB Date",
-  mawbNo: "MWAB No.",
-  mawbDate: "MWAB Date",
+  hawbNo: "HAWB No.",
+  hawbDate: "HAWB Date",
+  mawbNo: "MAWB No.",
+  mawbDate: "MAWB Date",
 } as const;

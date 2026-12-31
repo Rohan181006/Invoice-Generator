@@ -138,6 +138,17 @@ describe("invoice draft mapping", () => {
     });
   });
 
+  it("loads legacy invoices that predate shipment rows", () => {
+    const draft = toInvoiceDraft(values, "27");
+    const legacyInvoice = {
+      ...draft,
+      recipientId: new Types.ObjectId(),
+      shipmentRows: undefined,
+    } as unknown as Parameters<typeof toInvoiceFormValues>[0];
+
+    expect(toInvoiceFormValues(legacyInvoice).shipmentRows).toEqual([]);
+  });
+
   it("does not duplicate notes if already present in terms", () => {
     expect(mergeNotesIntoTerms("Term 1\nNote 1", "Note 1")).toBe("Term 1\nNote 1");
     expect(mergeNotesIntoTerms("", "Note 1")).toBe("Note 1");
