@@ -74,6 +74,7 @@ function NavLink({
   return (
     <Link
       href={href}
+      prefetch={false}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
       style={

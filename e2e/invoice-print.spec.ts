@@ -62,6 +62,47 @@ const ELEVEN_PARTICULARS = [
 ] as const;
 
 test.describe("Invoice print & PDF contract", () => {
+  test("does not prefetch every invoice print page from the list", async ({ page }) => {
+    const tag = `list-prefetch-${Date.now()}`;
+    await signInSeededUserViaUi(page, {
+      companyName: `Invoice list QA ${tag}`,
+      name: "Invoice list owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: "List Prefetch Client",
+      address: {
+        line1: "1 Cargo Road",
+        city: "New Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+    });
+    expect(recRes.status).toBe(201);
+    const invRes = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", {
+      ...buildReferenceInvoiceForm(recRes.json.recipient.id, {
+        invoiceNumber: `INV-LIST-${tag}`,
+      }),
+    });
+    expect(invRes.status).toBe(201);
+
+    const printRequests: string[] = [];
+    page.on("request", (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.endsWith("/print") || pathname.endsWith("/edit")) {
+        printRequests.push(pathname);
+      }
+    });
+
+    await page.goto("/invoices");
+    await expect(page.getByText(`INV-LIST-${tag}`)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(printRequests).toEqual([]);
+  });
+
   test("prints one clean white A4 sheet with dark bold headings and no platform chrome", async ({
     page,
   }) => {

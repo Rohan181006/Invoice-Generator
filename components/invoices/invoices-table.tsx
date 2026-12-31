@@ -3,7 +3,7 @@
 import { Pencil, Printer } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { DeleteInvoiceButton } from "@/components/invoices/delete-invoice-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,9 +20,6 @@ export function InvoicesTable({
   canDelete: boolean;
 }) {
   const router = useRouter();
-  useEffect(() => {
-    router.refresh();
-  }, [router]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchOpen, setBatchOpen] = useState(false);
   const [pageCountText, setPageCountText] = useState<string>(() =>
@@ -176,6 +173,7 @@ export function InvoicesTable({
                 <td className="p-3 font-medium">
                   <Link
                     href={`/invoices/${invoice.id}/edit`}
+                    prefetch={false}
                     className="underline-offset-4 hover:text-heading hover:underline"
                   >
                     {invoice.invoiceNumber || "Draft"}
@@ -188,13 +186,13 @@ export function InvoicesTable({
                 <td className="p-3 text-right">
                   <div className="inline-flex items-center justify-end gap-1.5">
                     <Button asChild variant="outline" size="sm">
-                      <Link href={`/invoices/${invoice.id}/print`}>
+                      <Link href={`/invoices/${invoice.id}/print`} prefetch={false}>
                         <Printer className="h-3.5 w-3.5" />
                         <span>Print</span>
                       </Link>
                     </Button>
                     <Button asChild variant="secondary" size="sm">
-                      <Link href={`/invoices/${invoice.id}/edit`}>
+                      <Link href={`/invoices/${invoice.id}/edit`} prefetch={false}>
                         {invoice.status === "DRAFT" && <Pencil className="h-3.5 w-3.5" />}
                         <span>{invoice.status === "DRAFT" ? "Edit" : "Manage"}</span>
                       </Link>
