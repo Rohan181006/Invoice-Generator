@@ -95,8 +95,24 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     });
 
     await expect(page).toHaveURL(/\/onboarding\?drive=authorization-cancelled$/);
-    await expect(page.getByRole("heading", { name: "Google Drive", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Finish setup" })).toBeDisabled();
+    await expect(page.getByText("Step 3 of 4")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your invoices, in your Drive" })).toBeVisible();
+    await expect(page.getByText("Connection cancelled")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Connect Google Drive" })).toBeVisible();
+
+    const evidenceDir = process.env.RELEASE_EVIDENCE_DIR;
+    if (evidenceDir) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.screenshot({ path: `${evidenceDir}\\drive-onboarding-desktop-final.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByText("Know what stays yours")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+    ).toBe(true);
+    if (evidenceDir) {
+      await page.screenshot({ path: `${evidenceDir}\\drive-onboarding-mobile-final.png`, fullPage: true });
+    }
   });
 
   test("Google Drive settings show safe status and allow admin retry and disconnect", async ({ page }) => {
@@ -141,6 +157,11 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await expect(page.getByRole("heading", { name: "Google Drive" })).toBeVisible();
     await expect(page.getByText("drive-owner@example.com")).toBeVisible();
     await expect(page.getByText(/1 retryable upload/)).toBeVisible();
+    const evidenceDir = process.env.RELEASE_EVIDENCE_DIR;
+    if (evidenceDir) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.screenshot({ path: `${evidenceDir}\\drive-settings-desktop-final.png`, fullPage: true });
+    }
     await page.getByRole("button", { name: "Retry uploads" }).click();
     await expect(page.getByText("Uploads queued for retry. 1 scheduled.")).toBeVisible();
     expect(retryCount).toBe(1);
@@ -669,14 +690,12 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
     await page.locator("#name").fill(`Google Co ${tag}`);
     await page.locator("#email").fill(googleEmail);
-    await page.getByRole("button", { name: "Continue" }).click();
     await page.locator('[id="address.line1"]').fill("10 MG Road");
     await page.locator('[id="address.city"]').fill("Delhi");
     await page.locator('[id="address.state"]').fill("Delhi");
     await page.locator('[id="address.stateCode"]').fill("07");
     await page.locator('[id="address.pincode"]').fill("110001");
     await page.locator("#highCourtCity").fill("Delhi");
-    await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Continue" }).click();
     const profileSave = page.waitForResponse(
       (response) =>
@@ -687,6 +706,8 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     onboardingTenantId = profilePayload.tenantId ?? "";
     await page.getByRole("link", { name: /Google Drive/ }).click();
     await page.waitForURL((url) => url.searchParams.get("drive") === "connected", { timeout: 20000 });
+    await expect(page.getByText("Step 4 of 4")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your workspace is ready" })).toBeVisible();
     await page.getByText("Google Drive is connected.").waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Finish setup" }).click();
     await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });

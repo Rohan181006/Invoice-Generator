@@ -132,10 +132,10 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
       "ASSESSABLE VALUE",
       "PACKAGES",
       "WEIGHT",
-      "HWAB NO.",
-      "HWAB DATE",
-      "MWAB NO.",
-      "MWAB DATE",
+      "HAWB NO.",
+      "HAWB DATE",
+      "MAWB NO.",
+      "MAWB DATE",
     ]) {
       expect(shipmentText).toContain(label);
     }

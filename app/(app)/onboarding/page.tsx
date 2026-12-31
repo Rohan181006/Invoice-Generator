@@ -33,17 +33,7 @@ export default async function OnboardingPage() {
       defaultTerms: "",
       defaultNotes: "",
     });
-    return (
-      <div className="space-y-4">
-        <div>
-          <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Company setup</h1>
-          <p className="text-sm text-muted-foreground">
-            Create your company profile to finish setting up your workspace.
-          </p>
-        </div>
-        <OnboardingWizard initialProfile={emptyProfile} needsTenantCreation />
-      </div>
-    );
+    return <OnboardingWizard initialProfile={emptyProfile} needsTenantCreation />;
   }
 
   const ctx = {
@@ -58,15 +48,5 @@ export default async function OnboardingPage() {
   }
   const profile = await getCompanyProfile(ctx);
 
-  return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-[28px] font-bold leading-[34px] text-heading sm:text-[34px] sm:leading-[40px]">Company setup</h1>
-        <p className="text-sm text-muted-foreground">
-          These details appear on your invoices.
-        </p>
-      </div>
-      <OnboardingWizard initialProfile={profile} />
-    </div>
-  );
+  return <OnboardingWizard initialProfile={profile} />;
 }

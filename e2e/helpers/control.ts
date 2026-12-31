@@ -154,13 +154,9 @@ export async function signUpAndOnboardViaUi(
   await page.getByRole("button", { name: /Create account/i }).click();
   await page.waitForURL((url) => url.pathname === "/onboarding", { timeout: 20000 });
 
-  // Step 1: Company details
+  // Step 1: Company details, address, and tax
   await page.locator("#name").fill(opts.companyName);
   await page.locator("#email").fill(opts.email);
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Step 2: Address & tax
-  await page.getByText("Address & tax").waitFor({ state: "visible" });
   await page.locator('[id="address.line1"]').fill("Cargo Complex Road");
   await page.locator('[id="address.city"]').fill("New Delhi");
   await page.locator('[id="address.state"]').fill(opts.stateName ?? "Delhi");
@@ -170,12 +166,8 @@ export async function signUpAndOnboardViaUi(
   await page.locator("#highCourtCity").fill(opts.stateName ?? "Delhi");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 3: Bank & preferences
-  await page.getByText("Bank & preferences").waitFor({ state: "visible" });
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Step 4: Branding (optional upload logo & signature)
-  await page.getByText("Branding", { exact: true }).waitFor({ state: "visible" });
+  // Step 2: Invoice preferences
+  await page.getByRole("heading", { name: "Invoice preferences" }).waitFor({ state: "visible" });
   if (opts.uploadAssets) {
     const assetPath = writeTempTestPng(`logo-${Date.now()}.png`);
     const logoUpload = page.locator("#logo-upload");
@@ -198,7 +190,7 @@ export async function signUpAndOnboardViaUi(
   const saveResponse = await profileSave;
   const profilePayload = (await saveResponse.json()) as { tenantId?: string };
   onboardingTenantId = profilePayload.tenantId ?? "";
-  await page.getByRole("heading", { name: "Google Drive", exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Your invoices, in your Drive" }).waitFor({ state: "visible" });
   await page.getByRole("link", { name: /Google Drive/ }).click();
   await page.waitForURL((url) => url.searchParams.has("drive"), { timeout: 20000 });
   if (driveAuthorization === "cancelled") return;

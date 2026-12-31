@@ -106,14 +106,7 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
         embedded={embedded}
       />
 
-      <div className="space-y-5">
-        <GoogleAuthSection
-          disabled={isSubmitting}
-          embedded={embedded}
-          onError={(message) => setToast({ message, variant: "error" })}
-        />
-
-        <form onSubmit={onSubmit} className="space-y-5" noValidate>
+      <form onSubmit={onSubmit} className="space-y-5" noValidate>
           <AuthTextField
             id={`${idPrefix}-email`}
             label="Email"
@@ -134,6 +127,24 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
             {...register("password")}
           />
 
+          <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator" aria-label="or">
+            <span className="h-px flex-1 bg-border" />
+            <span>or</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <GoogleAuthSection
+            disabled={isSubmitting}
+            embedded={embedded}
+            onError={(message) => setToast({ message, variant: "error" })}
+          />
+
+          <AuthSubmitButton
+            loading={isSubmitting}
+            loadingLabel="Signing in…"
+            label="Sign in"
+          />
+
           <div className="flex items-center justify-between gap-3 text-sm">
             <label className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground">
               <input
@@ -151,12 +162,6 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
             </Link>
           </div>
 
-          <AuthSubmitButton
-            loading={isSubmitting}
-            loadingLabel="Signing in…"
-            label="Sign in"
-          />
-
           <p className="text-center text-sm text-muted-foreground">
             Don&apos;t have an account?{" "}
             <Link
@@ -166,8 +171,7 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
               Create one
             </Link>
           </p>
-        </form>
-      </div>
+      </form>
     </AuthLayout>
   );
 }
