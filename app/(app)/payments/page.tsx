@@ -25,7 +25,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Sea
           Payments
         </h1>
         <p className="text-sm text-muted-foreground">
-          Record recipient receipts, allocate invoices, and manage credit.
+          Record one receipt across one or more invoices.
         </p>
       </div>
       {!hasRole(ctx.role, "ADMIN") && (

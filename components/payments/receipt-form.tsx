@@ -84,7 +84,7 @@ export function ReceiptForm({
           />
         </div>
       </div>
-      <Button type="button" disabled={busy || disabled} onClick={onSubmit}>
+      <Button type="button" className="w-full" disabled={busy || disabled} onClick={onSubmit}>
         {busy ? "Recording…" : "Record payment"}
       </Button>
     </div>

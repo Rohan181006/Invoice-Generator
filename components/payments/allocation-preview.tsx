@@ -9,7 +9,7 @@ export function AllocationPreview({
 }: {
   allocations: Array<{ invoiceId: string; invoiceNumber: string; amountRupees: number }>;
   creditRupees: number;
-  projectedBalances?: Array<{ invoiceNumber: string; balanceRupees: number }>;
+  projectedBalances?: Array<{ invoiceNumber: string; paidRupees: number; balanceRupees: number }>;
 }) {
   return (
     <section aria-live="polite" className="rounded-xl border border-border bg-panel p-4">
@@ -28,14 +28,15 @@ export function AllocationPreview({
       )}
       {projectedBalances.length > 0 && (
         <div className="mt-4 border-t border-border pt-3">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Projected remaining balance
-          </h4>
+          <h4 className="text-xs font-semibold text-muted-foreground">After this receipt</h4>
           <ul className="mt-2 space-y-2 text-sm">
             {projectedBalances.map((balance) => (
-              <li key={balance.invoiceNumber} className="flex justify-between gap-4">
-                <span>{balance.invoiceNumber}</span>
-                <span>{formatINR(rupeesToPaise(balance.balanceRupees))}</span>
+              <li key={balance.invoiceNumber} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1">
+                <span className="row-span-2 self-center font-medium">{balance.invoiceNumber}</span>
+                <span className="text-xs text-muted-foreground">Paid after receipt</span>
+                <span className="text-right">{formatINR(rupeesToPaise(balance.paidRupees))}</span>
+                <span className="text-xs text-muted-foreground">Balance after receipt</span>
+                <span className="text-right">{formatINR(rupeesToPaise(balance.balanceRupees))}</span>
               </li>
             ))}
           </ul>

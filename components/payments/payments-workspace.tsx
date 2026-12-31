@@ -7,7 +7,6 @@ import { InvoiceSelectionTable } from "@/components/payments/invoice-selection-t
 import { ReceiptForm, type ReceiptFormValues } from "@/components/payments/receipt-form";
 import { ReceiptHistory } from "@/components/payments/receipt-history";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatINR, rupeesToPaise } from "@/lib/gst/money";
@@ -26,11 +25,6 @@ const defaultFormValues = (): ReceiptFormValues => ({
   note: "",
 });
 
-function statusLabel(status: PaymentsOverview["recipients"][number]["status"]): string {
-  if (status === "NO_INVOICES") return "No invoices";
-  return status[0] + status.slice(1).toLowerCase();
-}
-
 export function PaymentsWorkspace({
   initialRecipientId,
   initialData,
@@ -45,7 +39,11 @@ export function PaymentsWorkspace({
   const [overview, setOverview] = useState(initialOverview);
   const [recipientId, setRecipientId] = useState(initialRecipientId);
   const [data, setData] = useState<PaymentPageData | null>(initialData);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    initialData?.invoices
+      .filter((invoice) => invoice.balanceDueRupees > 0)
+      .map((invoice) => invoice.id) ?? [],
+  );
   const [form, setForm] = useState<ReceiptFormValues>(defaultFormValues);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -53,7 +51,6 @@ export function PaymentsWorkspace({
   const [detailError, setDetailError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [paymentOpen, setPaymentOpen] = useState(false);
   const pendingReceipt = useRef<{ key: string; id: string } | null>(null);
   const pendingCredit = useRef<{ key: string; id: string } | null>(null);
   const recipientLoadSequence = useRef(0);
@@ -66,6 +63,7 @@ export function PaymentsWorkspace({
       return matchesSearch && matchesStatus;
     });
   }, [overview.recipients, search, statusFilter]);
+  const selectedRecipient = overview.recipients.find((recipient) => recipient.recipientId === recipientId);
 
   const selectedInvoices = useMemo(
     () => data?.invoices.filter((invoice) => selectedIds.includes(invoice.id)) ?? [],
@@ -96,6 +94,7 @@ export function PaymentsWorkspace({
     const applied = preview.allocations.find((allocation) => allocation.invoiceId === invoice.id);
     return {
       invoiceNumber: invoice.invoiceNumber,
+      paidRupees: invoice.amountPaidRupees + (applied?.amountRupees ?? 0),
       balanceRupees: Math.max(0, invoice.balanceDueRupees - (applied?.amountRupees ?? 0)),
     };
   });
@@ -123,6 +122,11 @@ export function PaymentsWorkspace({
       if (!response.ok) throw new Error(payload.error ?? "Could not load payment data");
       if (requestSequence !== recipientLoadSequence.current) return;
       setData(payload);
+      setSelectedIds(
+        payload.invoices
+          .filter((invoice) => invoice.balanceDueRupees > 0)
+          .map((invoice) => invoice.id),
+      );
     } catch (cause) {
       if (requestSequence === recipientLoadSequence.current) {
         setDetailError(cause instanceof Error ? cause.message : "Could not load payment data");
@@ -132,33 +136,12 @@ export function PaymentsWorkspace({
     }
   }
 
-  async function toggleRecipient(nextRecipientId: string) {
-    if (recipientId === nextRecipientId) {
-      recipientLoadSequence.current += 1;
-      setRecipientId("");
-      setData(null);
-      setDetailError("");
-      setSelectedIds([]);
-      return;
-    }
-    await loadRecipient(nextRecipientId);
-  }
-
   function toggleInvoice(invoiceId: string) {
     setSelectedIds((current) =>
       current.includes(invoiceId)
         ? current.filter((selectedId) => selectedId !== invoiceId)
         : [...current, invoiceId],
     );
-  }
-
-  function openPaymentPanel() {
-    if (!data) return;
-    setSelectedIds(data.invoices.filter((invoice) => invoice.balanceDueRupees > 0).map((invoice) => invoice.id));
-    setForm(defaultFormValues());
-    setError("");
-    setMessage("");
-    setPaymentOpen(true);
   }
 
   async function postJson(url: string, payload: unknown) {
@@ -192,7 +175,6 @@ export function PaymentsWorkspace({
       });
       pendingReceipt.current = null;
       setForm((current) => ({ ...current, amountReceivedRupees: 0, reference: "", note: "" }));
-      setPaymentOpen(false);
       setMessage("Payment recorded");
       try {
         await Promise.all([loadRecipient(recipientId), refreshOverview()]);
@@ -236,178 +218,149 @@ export function PaymentsWorkspace({
   }
 
   return (
-    <div className="space-y-6">
-      <section aria-label="Payment totals" className="grid gap-3 sm:grid-cols-3">
-        {[
-          ["Total invoiced", overview.totals.totalInvoicedRupees],
-          ["Payments received", overview.totals.receivedRupees],
-          ["Outstanding balance", overview.totals.outstandingRupees],
-        ].map(([label, amount]) => (
-          <div key={label} className="rounded-xl border border-border bg-card p-4 shadow-soft sm:p-5">
-            <p className="text-sm text-muted-foreground">{label}</p>
-            <p className="mt-2 font-display text-2xl font-bold text-heading">
-              {formatINR(rupeesToPaise(Number(amount)))}
+    <div className="grid gap-5 lg:grid-cols-[230px_minmax(0,1fr)]">
+      <aside className="space-y-4 rounded-xl border border-border bg-card p-4">
+        <div className="space-y-2">
+          <Label htmlFor="paymentRecipient">Recipient</Label>
+          <select
+            id="paymentRecipient"
+            value={recipientId}
+            disabled={overview.recipients.length === 0}
+            onChange={(event) => void loadRecipient(event.target.value)}
+            className="flex h-11 w-full rounded-[8px] border border-input bg-card px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="">Select recipient</option>
+            {visibleRecipients.map((recipient) => (
+              <option key={recipient.recipientId} value={recipient.recipientId}>
+              {recipient.recipientName}
+            </option>
+          ))}
+          </select>
+          <details className="group pt-1">
+            <summary className="cursor-pointer rounded-sm text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Search and filter recipients
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div className="space-y-2">
+                <Label htmlFor="paymentRecipientSearch">Search recipients</Label>
+                <Input
+                  id="paymentRecipientSearch"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Recipient name"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="paymentStatusFilter">Payment status</Label>
+                <select
+                  id="paymentStatusFilter"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  className="flex h-11 w-full rounded-[8px] border border-input bg-card px-3 text-sm text-foreground"
+                >
+                  <option value="ALL">All recipients</option>
+                  <option value="PAID">Paid</option>
+                  <option value="PARTIAL">Partial</option>
+                  <option value="UNPAID">Unpaid</option>
+                  <option value="NO_INVOICES">No invoices</option>
+                </select>
+              </div>
+            </div>
+          </details>
+          {overview.recipients.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No recipients yet. Add a recipient to start tracking payments.
             </p>
-          </div>
-        ))}
-      </section>
-
-      <section aria-label="Recipients and payment status" className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
-          <div className="space-y-2">
-            <Label htmlFor="paymentRecipientSearch">Search recipients</Label>
-            <Input
-              id="paymentRecipientSearch"
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Name"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="paymentStatusFilter">Payment status</Label>
-            <select
-              id="paymentStatusFilter"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="flex h-11 w-full rounded-[8px] border border-input bg-card px-3 text-sm text-foreground"
-            >
-              <option value="ALL">All recipients</option>
-              <option value="PAID">Paid</option>
-              <option value="PARTIAL">Partial</option>
-              <option value="UNPAID">Unpaid</option>
-              <option value="NO_INVOICES">No invoices</option>
-            </select>
-          </div>
+          ) : visibleRecipients.length === 0 ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              No recipients match your filters.
+            </p>
+          ) : null}
         </div>
 
-        {overview.recipients.length === 0 ? (
-          <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-            No recipients yet. Add a recipient to start tracking payments.
-          </p>
-        ) : visibleRecipients.length === 0 ? (
-          <p role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-            No recipients match your filters.
-          </p>
-        ) : (
-          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-            {visibleRecipients.map((recipient) => {
-              const expanded = recipientId === recipient.recipientId;
-              const panelId = `payment-recipient-${recipient.recipientId}`;
-              return (
-                <section key={recipient.recipientId}>
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    aria-controls={panelId}
-                    onClick={() => void toggleRecipient(recipient.recipientId)}
-                    className="grid w-full gap-3 px-4 py-4 text-left hover:bg-subtle-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto] sm:items-center sm:px-5"
-                  >
-                    <span className="font-semibold text-heading">{recipient.recipientName}</span>
-                    <span>
-                      <span className="block text-xs text-muted-foreground">Invoices</span>
-                      <span>{recipient.invoiceCount}</span>
-                    </span>
-                    <span>
-                      <span className="block text-xs text-muted-foreground">Received</span>
-                      <span>{formatINR(rupeesToPaise(recipient.receivedRupees))}</span>
-                    </span>
-                    <span>
-                      <span className="block text-xs text-muted-foreground">Balance due</span>
-                      <span>{formatINR(rupeesToPaise(recipient.outstandingRupees))}</span>
-                    </span>
-                    <span className="w-fit rounded-full bg-subtle-surface px-3 py-1 text-xs font-medium text-heading">
-                      {statusLabel(recipient.status)}
-                    </span>
-                  </button>
-
-                  {expanded && (
-                    <div id={panelId} className="space-y-5 border-t border-border bg-subtle-surface p-4 sm:p-5">
-                      {busy && !data ? (
-                        <p role="status">Loading recipient payments…</p>
-                      ) : detailError ? (
-                        <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">
-                          {detailError}
-                        </p>
-                      ) : data ? (
-                        <>
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                              <h2 className="font-display text-xl font-bold text-heading">
-                                {recipient.recipientName}
-                              </h2>
-                              <p className="text-sm text-muted-foreground">
-                                {recipient.invoiceCount} finalized invoices · {formatINR(rupeesToPaise(recipient.outstandingRupees))} outstanding
-                              </p>
-                            </div>
-                            {canManage && recipient.invoiceCount > 0 && (
-                              <Button type="button" onClick={openPaymentPanel}>Record payment</Button>
-                            )}
-                          </div>
-                          {data.invoices.length > 0 ? (
-                            <InvoiceSelectionTable
-                              invoices={data.invoices}
-                              selectedIds={selectedIds}
-                              onToggle={toggleInvoice}
-                            />
-                          ) : (
-                            <p className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-                              No finalized invoices for this recipient.
-                            </p>
-                          )}
-                          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                            <CreditPanel
-                              availableCreditRupees={data.availableCreditRupees}
-                              selectedCount={selectedIds.length}
-                              busy={busy}
-                              canManage={canManage}
-                              onApply={() => void applyCredit()}
-                            />
-                            <ReceiptHistory receipts={data.receipts} />
-                          </div>
-                        </>
-                      ) : null}
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-          </div>
+        {selectedRecipient && (
+          <section className="rounded-lg bg-subtle-surface p-3" aria-label="Selected recipient balance">
+            <p className="text-xs font-medium text-muted-foreground">Outstanding balance</p>
+            <p className="mt-1 font-display text-2xl font-bold text-heading">
+              {formatINR(rupeesToPaise(selectedRecipient.outstandingRupees))}
+            </p>
+            {data && (
+              <p className="mt-2 rounded-full bg-status-paid-bg px-2.5 py-1 text-xs font-semibold text-status-paid">
+                Available credit: {formatINR(rupeesToPaise(data.availableCreditRupees))}
+              </p>
+            )}
+          </section>
         )}
-      </section>
+      </aside>
 
-      {error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
-      {message && <p role="status" className="rounded-lg border border-status-paid/30 p-3 text-sm text-status-paid">{message}</p>}
-
-      <Dialog
-        open={paymentOpen}
-        onOpenChange={setPaymentOpen}
-        overlayClassName="items-end p-0 sm:items-stretch sm:justify-end sm:p-0"
-        className="max-h-[92dvh] max-w-none rounded-t-2xl p-0 sm:h-full sm:max-h-none sm:w-[min(36rem,100vw)] sm:rounded-none"
-      >
-        <div className="space-y-5 p-5 sm:p-6">
-          <div>
-            <h2 className="font-display text-2xl font-bold text-heading">Record payment</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Apply receipt to oldest outstanding invoices first.
+      <main className="min-w-0 space-y-5">
+        {!recipientId ? (
+          <section className="flex min-h-64 flex-col justify-center px-2">
+            <h2 className="font-display text-xl font-bold text-heading">No recipient selected</h2>
+            <p className="mt-2 max-w-xl text-sm text-muted-foreground">
+              Choose a recipient to view outstanding invoices and payment history.
             </p>
-          </div>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
-            <ReceiptForm
-              values={form}
-              busy={busy}
-              disabled={!canManage || selectedIds.length === 0}
-              onChange={setForm}
-              onSubmit={() => void recordReceipt()}
-            />
-            <AllocationPreview
-              allocations={previewAllocations}
-              creditRupees={preview.unallocatedCreditRupees}
-              projectedBalances={projectedBalances}
-            />
-          </div>
-        </div>
-      </Dialog>
+          </section>
+        ) : busy && !data ? (
+          <p role="status" className="rounded-xl border border-border bg-card p-5">
+            Loading recipient payments…
+          </p>
+        ) : detailError ? (
+          <p role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">
+            {detailError}
+          </p>
+        ) : data ? (
+          <>
+            <section aria-labelledby="outstanding-invoices-heading" className="space-y-3">
+              <h2 id="outstanding-invoices-heading" className="font-display text-lg font-bold text-heading">
+                Outstanding invoices
+              </h2>
+              <InvoiceSelectionTable
+                invoices={data.invoices}
+                selectedIds={selectedIds}
+                onToggle={toggleInvoice}
+              />
+              {selectedIds.length > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {selectedIds.length} invoice{selectedIds.length === 1 ? "" : "s"} selected.
+                  Oldest selected invoice receives payment first.
+                </p>
+              )}
+            </section>
+
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(260px,0.9fr)]">
+              <div className="order-3 space-y-4 xl:order-1">
+                <ReceiptForm
+                  values={form}
+                  busy={busy}
+                  disabled={!canManage || selectedIds.length === 0}
+                  onChange={setForm}
+                  onSubmit={() => void recordReceipt()}
+                />
+                <AllocationPreview
+                  allocations={previewAllocations}
+                  creditRupees={preview.unallocatedCreditRupees}
+                  projectedBalances={projectedBalances}
+                />
+              </div>
+              <div className="order-2 space-y-4 xl:order-2">
+                <ReceiptHistory receipts={data.receipts} />
+                <CreditPanel
+                  availableCreditRupees={data.availableCreditRupees}
+                  selectedCount={selectedIds.length}
+                  busy={busy}
+                  canManage={canManage}
+                  onApply={() => void applyCredit()}
+                />
+              </div>
+            </div>
+          </>
+        ) : null}
+
+        {error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
+        {message && <p role="status" className="rounded-lg border border-status-paid/30 p-3 text-sm text-status-paid">{message}</p>}
+      </main>
     </div>
   );
 }

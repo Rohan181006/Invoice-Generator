@@ -14,11 +14,44 @@ test.describe("recipient payment workspace", () => {
 
     await page.goto("/payments");
     await expect(page.getByRole("heading", { name: "Payments", exact: true })).toBeVisible();
+    await expect(page.getByText("Record one receipt across one or more invoices.")).toBeVisible();
+    await page.getByText("Search and filter recipients").click();
     await expect(page.getByRole("searchbox", { name: "Search recipients" })).toBeVisible();
     await expect(page.getByText("No recipients yet. Add a recipient to start tracking payments.")).toBeVisible();
   });
 
-  test("shows totals, filters recipients, expands payment history, and previews a receipt", async ({ page }) => {
+  test("selects a recipient in the approved payment workspace", async ({ page }) => {
+    const tag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await signInSeededUserViaUi(page, {
+      companyName: `Payments Select ${tag}`,
+      name: "Payments Owner",
+      email: `payments-select-${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+    const recipient = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: `Selectable Client ${tag}`,
+      address: {
+        line1: "1 Payment Road",
+        line2: "",
+        city: "Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+      gstin: "",
+      email: "",
+      phone: "",
+    });
+    expect(recipient.status).toBe(201);
+
+    await page.goto("/payments");
+    const selector = page.getByRole("combobox", { name: "Recipient", exact: true });
+    await expect(selector).toBeVisible();
+    await selector.selectOption(recipient.json.recipient.id);
+    await expect(page.getByText("No finalized invoices with this recipient.")).toBeVisible();
+  });
+
+test("filters recipients, shows payment history, and previews a receipt", async ({ page }) => {
     const tag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     await signInSeededUserViaUi(page, {
       companyName: `Payments Overview ${tag}`,
@@ -62,25 +95,19 @@ test.describe("recipient payment workspace", () => {
     });
 
     await page.goto("/payments");
-    await expect(page.getByText("Total invoiced")).toBeVisible();
-    await expect(page.getByText("Payments received")).toBeVisible();
-    await expect(page.getByText("Outstanding balance")).toBeVisible();
+    await page.getByText("Search and filter recipients").click();
     await page.getByRole("searchbox", { name: "Search recipients" }).fill(`Overview Client ${tag}`);
     await page.getByLabel("Payment status", { exact: true }).selectOption("PARTIAL");
-    const recipientRow = page.getByRole("button", { name: new RegExp(`Overview Client ${tag}`) });
-    await expect(recipientRow).toBeVisible();
-    await recipientRow.click();
+    const recipientSelect = page.getByRole("combobox", { name: "Recipient", exact: true });
+    await expect(recipientSelect).toBeVisible();
+    await recipientSelect.selectOption(recipient.json.recipient.id);
     await expect(page.getByRole("cell", { name: finalized.json.invoice.invoiceNumber, exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Receipt history" })).toBeVisible();
-    await page.getByRole("button", { name: "Record payment" }).click();
-    const paymentDialog = page.getByRole("dialog");
-    await expect(paymentDialog).toBeVisible();
-    const panel = await paymentDialog.locator(":scope > div").boundingBox();
-    expect(panel).not.toBeNull();
-    expect(panel!.x).toBeGreaterThan((page.viewportSize()?.width ?? 1280) / 2);
-    await paymentDialog.getByLabel("Amount received (₹)").fill("500");
-    await expect(paymentDialog.getByText("Allocation preview")).toBeVisible();
-    await expect(paymentDialog.getByText("₹500.00")).toBeVisible();
+    await page.getByLabel("Amount received (₹)").fill("500");
+    await expect(page.getByRole("heading", { name: "Allocation preview" })).toBeVisible();
+    await expect(page.getByText("₹500.00")).toBeVisible();
+    await expect(page.getByText("Paid after receipt")).toBeVisible();
+    await expect(page.getByText("₹1,500.00", { exact: true })).toBeVisible();
     await page.screenshot({ path: "test-results/payments-desktop-panel.png", fullPage: true });
     await page.route("**/api/payments", async (route) => {
       if (route.request().method() === "POST") {
@@ -92,10 +119,9 @@ test.describe("recipient payment workspace", () => {
     await page.route("**/api/payments/overview", (route) =>
       route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Refresh unavailable" }) }),
     );
-    await paymentDialog.getByRole("button", { name: "Record payment" }).click();
+    await page.getByRole("button", { name: "Record payment" }).click();
     await expect(page.getByRole("status").getByText("Payment recorded. Reload to refresh totals.")).toBeVisible();
     await expect(page.getByText("Refresh unavailable")).toHaveCount(0);
-    await page.keyboard.press("Escape");
   });
 
   test("loads selected recipient invoices and adapts selection to mobile", async ({ page }) => {
@@ -157,28 +183,37 @@ test.describe("recipient payment workspace", () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(`/payments?recipientId=${encodeURIComponent(createdRecipient.json.recipient.id)}`);
     await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("combobox", { name: "Recipient", exact: true })).toHaveValue(
+      createdRecipient.json.recipient.id,
+    );
     const invoiceCheck = page.getByRole("checkbox", {
       name: `Select invoice ${secondInvoice.json.invoice.invoiceNumber}`,
     });
     await expect(invoiceCheck).toBeVisible();
     await invoiceCheck.check();
-    await page.getByRole("button", { name: "Record payment" }).click();
-    const paymentDialog = page.getByRole("dialog");
-    await expect(paymentDialog.getByLabel("Amount received (₹)")).toBeVisible();
-    const sheet = await paymentDialog.locator(":scope > div").boundingBox();
-    expect(sheet).not.toBeNull();
-    expect(sheet!.y + sheet!.height).toBeGreaterThanOrEqual((page.viewportSize()?.height ?? 812) - 10);
-    await expect(page.getByText("Available credit: ₹52.00")).toBeVisible();
+    await expect(page.getByLabel("Amount received (₹)")).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Selected recipient balance" }).getByText("Available credit: ₹52.00"),
+    ).toBeVisible();
     await expect(page.getByRole("heading", { name: "Receipt history" })).toBeVisible();
-    await expect(page.getByRole("table").getByText("UPI")).toBeVisible();
+    await expect(page.getByRole("article").getByText("UPI")).toBeVisible();
     await expect(page.getByRole("button", { name: "Apply credit" })).toBeEnabled();
-    await expect(paymentDialog.getByText("Allocation preview")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Allocation preview" })).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+    ).toBe(true);
+    const historyBounds = await page.getByRole("heading", { name: "Receipt history" }).boundingBox();
+    const amountBounds = await page.getByLabel("Amount received (₹)").boundingBox();
+    expect(historyBounds).not.toBeNull();
+    expect(amountBounds).not.toBeNull();
+    expect(historyBounds!.y).toBeLessThan(amountBounds!.y);
     await page.screenshot({ path: "test-results/payments-mobile-sheet.png", fullPage: true });
-    await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: "Apply credit" }).click();
     await expect(page.getByText("Recipient credit applied")).toBeVisible();
-    await expect(page.getByText("Available credit: ₹0.00")).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Selected recipient balance" }).getByText("Available credit: ₹0.00"),
+    ).toBeVisible();
   });
 
   test("ignores stale recipient responses after a faster selection", async ({ page }) => {
@@ -238,8 +273,9 @@ test.describe("recipient payment workspace", () => {
       });
     });
     await page.goto("/payments");
-    await page.getByRole("button", { name: new RegExp(`Slow Recipient ${tag}`) }).click();
-    await page.getByRole("button", { name: new RegExp(`Fast Recipient ${tag}`) }).click();
+    const recipientSelect = page.getByRole("combobox", { name: "Recipient", exact: true });
+    await recipientSelect.selectOption(slowRecipientId);
+    await recipientSelect.selectOption(fastRecipientId);
     await expect(page.getByRole("cell", { name: "INV-FAST", exact: true })).toBeVisible();
     releaseSlowResponse?.();
     await expect(page.getByRole("cell", { name: "INV-SLOW", exact: true })).toHaveCount(0);

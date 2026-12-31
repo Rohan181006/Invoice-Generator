@@ -12,37 +12,35 @@ export function ReceiptHistory({ receipts }: { receipts: PaymentPageData["receip
           No receipts recorded for this recipient.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="p-3">Date</th>
-                <th className="p-3">Mode / reference</th>
-                <th className="p-3 text-right">Received</th>
-                <th className="p-3 text-right">Allocated</th>
-                <th className="p-3 text-right">Credit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {receipts.map((receipt) => (
-                <tr key={receipt.id} className="border-t border-border align-top">
-                  <td className="p-3">{new Date(receipt.paidAt).toLocaleDateString("en-IN")}</td>
-                  <td className="p-3">
-                    <div className="font-medium">{receipt.mode}</div>
-                    <div className="text-xs text-muted-foreground">{receipt.reference || receipt.note || "—"}</div>
-                    {receipt.allocations.map((allocation) => (
-                      <div key={allocation.invoiceId} className="mt-2 text-xs text-muted-foreground">
-                        {allocation.invoiceNumber}: {formatINR(rupeesToPaise(allocation.amountRupees))}
-                      </div>
-                    ))}
-                  </td>
-                  <td className="p-3 text-right">{formatINR(rupeesToPaise(receipt.amountReceivedRupees))}</td>
-                  <td className="p-3 text-right">{formatINR(rupeesToPaise(receipt.allocatedRupees))}</td>
-                  <td className="p-3 text-right">{formatINR(rupeesToPaise(receipt.unallocatedCreditRupees))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-3">
+          {receipts.map((receipt) => (
+            <article key={receipt.id} className="rounded-lg border border-border bg-card p-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-heading">{receipt.mode}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {new Date(receipt.paidAt).toLocaleDateString("en-IN")}
+                    {receipt.reference ? ` · ${receipt.reference}` : ""}
+                  </p>
+                </div>
+                <p className="shrink-0 font-semibold">
+                  {formatINR(rupeesToPaise(receipt.amountReceivedRupees))}
+                </p>
+              </div>
+              <div className="mt-3 space-y-1 border-t border-border pt-2 text-xs text-muted-foreground">
+                {receipt.allocations.map((allocation) => (
+                  <p key={allocation.invoiceId} className="flex justify-between gap-3">
+                    <span>{allocation.invoiceNumber}</span>
+                    <span>{formatINR(rupeesToPaise(allocation.amountRupees))} applied</span>
+                  </p>
+                ))}
+                <p className="flex justify-between gap-3 font-medium text-heading">
+                  <span>Recipient credit</span>
+                  <span>{formatINR(rupeesToPaise(receipt.unallocatedCreditRupees))}</span>
+                </p>
+              </div>
+            </article>
+          ))}
         </div>
       )}
     </section>
