@@ -20,6 +20,9 @@ import type { TenantContext } from "@/lib/tenancy/types";
 import { CounterModel } from "@/models/counter.model";
 import { GrievanceReportModel } from "@/models/grievance-report.model";
 import { InvoiceModel } from "@/models/invoice.model";
+import { PaymentAllocationModel } from "@/models/payment-allocation.model";
+import { PaymentCreditApplicationModel } from "@/models/payment-credit-application.model";
+import { PaymentReceiptModel } from "@/models/payment-receipt.model";
 import {
   PasswordResetRequestModel,
   PasswordResetTokenModel,
@@ -108,11 +111,14 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
     if (job.type === "export_tenant" && tenantId) {
       const tenantObjectId = toObjectId(tenantId, "tenantId");
 
-      const [tenant, recipients, particulars, invoices] = await Promise.all([
+      const [tenant, recipients, particulars, invoices, paymentReceipts, paymentAllocations, creditApplications] = await Promise.all([
         TenantModel.findById(tenantObjectId).lean(),
         RecipientModel.find({ tenantId: tenantObjectId }).lean(),
         RecipientParticularModel.find({ tenantId: tenantObjectId }).lean(),
         InvoiceModel.find({ tenantId: tenantObjectId }).lean(),
+        PaymentReceiptModel.find({ tenantId: tenantObjectId }).lean(),
+        PaymentAllocationModel.find({ tenantId: tenantObjectId }).lean(),
+        PaymentCreditApplicationModel.find({ tenantId: tenantObjectId }).lean(),
       ]);
 
       const sanitizedTenant = tenant
@@ -136,10 +142,19 @@ export async function runPrivacyExportJob(jobId: string): Promise<void> {
       exportBundle.recipients = recipients;
       exportBundle.particulars = particulars;
       exportBundle.invoices = invoices.map(({ bankSnapshot, ...invoice }) => {
-        if (!bankSnapshot) return invoice;
+        const payments =
+          invoice.paymentMigrationState === "MIGRATED" ? [] : invoice.payments;
+        if (!bankSnapshot) return { ...invoice, payments };
         const { accountNumber, ...bank } = bankSnapshot;
-        return { ...invoice, bankSnapshot: { ...bank, accountNumberMasked: maskBankAccountNumber(accountNumber) } };
+        return {
+          ...invoice,
+          payments,
+          bankSnapshot: { ...bank, accountNumberMasked: maskBankAccountNumber(accountNumber) },
+        };
       });
+      exportBundle.paymentReceipts = paymentReceipts;
+      exportBundle.paymentAllocations = paymentAllocations;
+      exportBundle.paymentCreditApplications = creditApplications;
 
       csvFiles["invoices.csv"] = toCsv(
         ["Invoice Number", "Date", "Status", "Payment Status", "Recipient", "Grand Total (Paise)", "Balance Due (Paise)"],

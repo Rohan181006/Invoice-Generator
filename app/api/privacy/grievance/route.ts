@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   try {
     await assertSameOrigin();
     const ctx = await getTenantContext();
-    const rateLimit = checkRateLimit(`privacy-grievance:${ctx.userId}`, {
+    const rateLimit = await checkRateLimit(`privacy-grievance:${ctx.userId}`, {
       limit: 10,
       windowMs: 60 * 60 * 1000,
     });

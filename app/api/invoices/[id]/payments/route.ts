@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError, validationIssues } from "@/lib/api/handler";
 import { readJsonBody } from "@/lib/api/json";
@@ -5,7 +6,8 @@ import { assertSameOrigin } from "@/lib/auth/request-security";
 import { getTenantContext, requireRole } from "@/lib/tenancy/context";
 import { paymentInputSchema } from "@/schemas/payment";
 import { getInvoice } from "@/services/invoice.service";
-import { recordPayment } from "@/services/invoice-lifecycle.service";
+import { getInvoiceDocument } from "@/services/invoice.service";
+import { recordBatchPayment } from "@/services/payment.service";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -32,7 +34,18 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     }
 
     const { id } = await params;
-    const invoice = await recordPayment(ctx, id, parsed.data);
+    const sourceInvoice = await getInvoiceDocument(ctx, id);
+    await recordBatchPayment(ctx, {
+      recipientId: sourceInvoice.recipientId.toString(),
+      invoiceIds: [id],
+      amountReceivedRupees: parsed.data.amountRupees,
+      paidAt: parsed.data.paidAt,
+      mode: parsed.data.mode,
+      reference: parsed.data.reference,
+      note: parsed.data.note,
+      requestId: parsed.data.requestId ?? randomUUID(),
+    });
+    const invoice = await getInvoice(ctx, id);
     return NextResponse.json({ invoice }, { status: 201 });
   } catch (error) {
     return apiError(error, "Recording payment failed");

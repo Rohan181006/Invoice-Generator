@@ -12,17 +12,16 @@ export async function POST(request: Request) {
   try {
     await assertSameOrigin();
 
-    const ip = clientIp(request.headers);
-    const ipRateLimit = checkRateLimit(`signup-ip:${ip}`, {
+    const rateLimit = await checkRateLimit(`signup-ip:${clientIp(request.headers)}`, {
       limit: 30,
       windowMs: 60 * 60 * 1000,
     });
-    if (!ipRateLimit.allowed) {
+    if (!rateLimit.allowed) {
       return NextResponse.json(
         { error: "Too many signup attempts. Please try again later." },
         {
           status: 429,
-          headers: { "Retry-After": String(ipRateLimit.retryAfterSeconds) },
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
         },
       );
     }
@@ -47,8 +46,8 @@ export async function POST(request: Request) {
     }
 
     const { verificationCode, ...signup } = parsed.data;
-    const email = signup.email.toLowerCase().trim();
-    const emailRateLimit = checkRateLimit(`signup-email:${email}`, {
+    const email = signup.email.trim().toLowerCase();
+    const emailRateLimit = await checkRateLimit(`signup-email:${email}`, {
       limit: 5,
       windowMs: 60 * 60 * 1000,
     });

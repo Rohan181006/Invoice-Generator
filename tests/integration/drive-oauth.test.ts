@@ -46,6 +46,7 @@ import {
 } from "@/lib/drive/oauth";
 import { DriveConnectionModel } from "@/models/drive-connection.model";
 import { DriveOAuthStateModel } from "@/models/drive-oauth-state.model";
+import { InvoicePdfFileModel } from "@/models/invoice-pdf-file.model";
 import { TenantModel } from "@/models/tenant.model";
 
 const encryptionKey = Buffer.alloc(32, 0x61).toString("base64");
@@ -69,6 +70,7 @@ describe("Drive OAuth service", () => {
     vi.stubEnv("GOOGLE_DRIVE_CLIENT_SECRET", "drive-client-secret");
     vi.stubEnv("GOOGLE_DRIVE_REDIRECT_URI", "http://localhost:3000/api/drive/oauth/callback");
     vi.stubEnv("GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY", encryptionKey);
+    vi.stubEnv("DRIVE_PDF_WORKER_SECRET", "integration-worker-secret-32-character-minimum");
     provider.getToken.mockReset();
     provider.setCredentials.mockClear();
     provider.revokeCredentials.mockReset().mockResolvedValue(undefined);
@@ -140,6 +142,35 @@ describe("Drive OAuth service", () => {
     await expect(
       exchangeDriveAuthorizationCode({ code: "auth-code", state, tenantId, userId }),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("resumes paused invoice upload jobs after a tenant reconnects", async () => {
+    const invoiceId = new Types.ObjectId();
+    await InvoicePdfFileModel.create({
+      tenantId: new Types.ObjectId(tenantId),
+      invoiceId,
+      versionKey: "pdf-v3-FINAL-paused",
+      filename: "INV-1.pdf",
+      state: "PAUSED",
+      attemptCount: 0,
+    });
+    const url = await createDriveAuthorizationUrl({ tenantId, userId, returnTo: "settings" });
+
+    await exchangeDriveAuthorizationCode({
+      code: "auth-code",
+      state: new URL(url).searchParams.get("state")!,
+      tenantId,
+      userId,
+    });
+
+    expect(
+      await InvoicePdfFileModel.findOne({ tenantId, invoiceId })
+        .select("state connectionId")
+        .lean(),
+    ).toMatchObject({
+      state: "PENDING",
+      connectionId: (await DriveConnectionModel.findOne({ tenantId }).lean())!._id,
+    });
   });
 
   it("restores the tenant refresh token into a server-side Drive OAuth client", async () => {

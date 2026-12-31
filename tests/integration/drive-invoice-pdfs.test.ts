@@ -29,7 +29,12 @@ vi.mock("@/lib/gridfs/files", () => ({
 }));
 
 import {
+  claimDrivePdfUploadJob,
   classifyDriveUploadError,
+  ensureFinalizedInvoicePdfUploadJob,
+  markDrivePdfRenderFailed,
+  renewDrivePdfUploadLease,
+  releaseDrivePdfUploadLease,
   retryTenantDrivePdfUploads,
   uploadInvoicePdfToDrive,
 } from "@/lib/drive/invoice-pdfs";
@@ -62,6 +67,9 @@ describe("tenant Drive invoice PDF uploads", () => {
     vi.stubEnv("GOOGLE_DRIVE_CLIENT_SECRET", "drive-client-secret");
     vi.stubEnv("GOOGLE_DRIVE_REDIRECT_URI", "http://localhost:3000/api/drive/oauth/callback");
     vi.stubEnv("GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY", encryptionKey);
+    vi.stubEnv("DRIVE_PDF_WORKER_SECRET", "integration-worker-secret-32-character-minimum");
+    vi.stubEnv("URL", "https://drive-worker.example");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 202 })));
     provider.list.mockReset().mockResolvedValue({ data: { files: [] } });
     provider.create.mockReset().mockResolvedValue({ data: { id: "drive-pdf-1" } });
     provider.getCachedPdf.mockReset().mockResolvedValue(Buffer.from("cached invoice pdf"));
@@ -92,6 +100,7 @@ describe("tenant Drive invoice PDF uploads", () => {
       _id: new Types.ObjectId(invoiceId),
       tenantId: tenant._id,
       status: "FINAL",
+      finalizedBy: new Types.ObjectId(userId),
     });
   });
 
@@ -125,6 +134,88 @@ describe("tenant Drive invoice PDF uploads", () => {
         .select("state driveFileId")
         .lean(),
     ).toMatchObject({ state: "UPLOADED", driveFileId: "drive-pdf-1" });
+  });
+
+  it("persists one finalized invoice upload job without requiring Drive to be connected", async () => {
+    await TenantModel.updateOne(
+      { _id: tenantId },
+      { $unset: { activeDriveConnectionId: "" } },
+    );
+    const ctx = { tenantId, userId, role: "ADMIN" as const };
+
+    const first = await ensureFinalizedInvoicePdfUploadJob(ctx, invoiceId);
+    const replay = await ensureFinalizedInvoicePdfUploadJob(ctx, invoiceId);
+
+    expect(first).toEqual(replay);
+    expect(first).toMatchObject({ tenantId, invoiceId });
+    expect(await InvoicePdfFileModel.countDocuments({ tenantId, invoiceId })).toBe(1);
+    const persisted = await InvoicePdfFileModel.findOne({ tenantId, invoiceId })
+      .select("state connectionId lastError")
+      .lean();
+    expect(persisted).toMatchObject({ state: "PAUSED", lastError: "" });
+    expect(persisted).not.toHaveProperty("connectionId");
+    await expect(claimDrivePdfUploadJob(first)).resolves.toBeNull();
+  });
+
+  it("rejects finalized upload-job creation across tenant boundaries", async () => {
+    await expect(
+      ensureFinalizedInvoicePdfUploadJob(
+        { tenantId: otherTenantId, userId, role: "ADMIN" },
+        invoiceId,
+      ),
+    ).rejects.toThrow();
+    expect(await InvoicePdfFileModel.countDocuments({ tenantId, invoiceId })).toBe(0);
+  });
+
+  it("claims one tenant-scoped job at a time and renews its lease", async () => {
+    const job = await ensureFinalizedInvoicePdfUploadJob(
+      { tenantId, userId, role: "ADMIN" },
+      invoiceId,
+    );
+    const claims = await Promise.all([
+      claimDrivePdfUploadJob(job),
+      claimDrivePdfUploadJob(job),
+    ]);
+    const claim = claims.find(Boolean);
+
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(claim).toMatchObject({ jobId: job.jobId, tenantId, invoiceId, finalizedBy: userId });
+    await expect(renewDrivePdfUploadLease(claim!)).resolves.toBe(true);
+    await releaseDrivePdfUploadLease(claim!);
+    await expect(claimDrivePdfUploadJob({ ...job, tenantId: otherTenantId })).resolves.toBeNull();
+  });
+
+  it("recovers expired worker leases and stops rendering retries after five attempts", async () => {
+    const job = await ensureFinalizedInvoicePdfUploadJob(
+      { tenantId, userId, role: "ADMIN" },
+      invoiceId,
+    );
+    const firstClaim = await claimDrivePdfUploadJob(job);
+    expect(firstClaim).not.toBeNull();
+    await InvoicePdfFileModel.updateOne(
+      { _id: job.jobId, tenantId },
+      { $set: { lockExpiresAt: new Date(Date.now() - 1000) } },
+    );
+    const recoveredClaim = await claimDrivePdfUploadJob(job);
+    expect(recoveredClaim).not.toBeNull();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await markDrivePdfRenderFailed(recoveredClaim!);
+      if (attempt < 4) {
+        await InvoicePdfFileModel.updateOne(
+          { _id: job.jobId, tenantId },
+          { $set: { nextAttemptAt: new Date(Date.now() - 1000) } },
+        );
+        const nextClaim = await claimDrivePdfUploadJob(job);
+        expect(nextClaim).not.toBeNull();
+        Object.assign(recoveredClaim!, nextClaim);
+      }
+    }
+    expect(await claimDrivePdfUploadJob(job)).toBeNull();
+    expect(
+      await InvoicePdfFileModel.findOne({ _id: job.jobId, tenantId })
+        .select("state attemptCount lastError")
+        .lean(),
+    ).toMatchObject({ state: "FAILED", attemptCount: 5, lastError: "PDF_RENDER_FAILED" });
   });
 
   it("returns the existing upload for repeated requests of one invoice version", async () => {
@@ -195,7 +286,7 @@ describe("tenant Drive invoice PDF uploads", () => {
     );
   });
 
-  it("persists retry state after a transient Drive failure and retries due uploads", async () => {
+  it("persists retry state and dispatches a worker instead of uploading inline on manual retry", async () => {
     provider.create.mockRejectedValueOnce(
       Object.assign(new Error("temporary failure"), { response: { status: 503 } }),
     );
@@ -220,8 +311,9 @@ describe("tenant Drive invoice PDF uploads", () => {
 
     await expect(
       retryTenantDrivePdfUploads({ tenantId, userId, role: "ADMIN" }),
-    ).resolves.toMatchObject({ attempted: 1, uploaded: 1 });
-    expect(provider.create).toHaveBeenCalledTimes(2);
+    ).resolves.toMatchObject({ attempted: 1, uploaded: 0, retryScheduled: 0 });
+    expect(provider.create).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("retries pending uploads whose lease expired after a worker stopped", async () => {
@@ -238,8 +330,9 @@ describe("tenant Drive invoice PDF uploads", () => {
 
     await expect(
       retryTenantDrivePdfUploads({ tenantId, userId, role: "ADMIN" }),
-    ).resolves.toMatchObject({ attempted: 1, uploaded: 1 });
-    expect(provider.create).toHaveBeenCalledOnce();
+    ).resolves.toMatchObject({ attempted: 1, uploaded: 0 });
+    expect(provider.create).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("marks revoked Drive authorization for reconnect without exposing provider text", async () => {

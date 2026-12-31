@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const appPort = process.env.E2E_PORT ?? "3299";
+const simulatedNetlifyIp = (address: string) => ({
+  extraHTTPHeaders: { "x-nf-client-connection-ip": address },
+});
 
 export default defineConfig({
   testDir: "./e2e",
@@ -19,15 +22,15 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], ...simulatedNetlifyIp("198.51.100.11") },
     },
     {
       name: "firefox",
-      use: { ...devices["Desktop Firefox"] },
+      use: { ...devices["Desktop Firefox"], ...simulatedNetlifyIp("198.51.100.12") },
     },
     {
       name: "webkit",
-      use: { ...devices["Desktop Safari"] },
+      use: { ...devices["Desktop Safari"], ...simulatedNetlifyIp("198.51.100.13") },
     },
   ],
   webServer: {

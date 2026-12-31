@@ -124,7 +124,7 @@ vi.mock("@/models/tenant.model", async (importOriginal) => {
 import { authConfig } from "@/lib/auth/config";
 import { resolveGoogleUser } from "@/lib/auth/google-account";
 import { getAuthSessionUser, getTenantContext } from "@/lib/tenancy/context";
-import { completeOnboardingForUser } from "@/services/tenant.service";
+import { saveOnboardingProfileForUser } from "@/services/tenant.service";
 
 beforeEach(() => {
   mem.users = [];
@@ -242,9 +242,9 @@ describe("Google OAuth account rules, onboarding, and tenant isolation", () => {
     mem.authSession = sessionWithoutTenant;
     await expect(getTenantContext()).rejects.toThrow(UnauthorizedError);
 
-    // Complete onboarding creates Tenant and assigns user as OWNER.
+    // Save profile creates an incomplete Tenant and assigns user as OWNER.
     const authUser = await getAuthSessionUser();
-    const onboarded = await completeOnboardingForUser(
+    const onboarded = await saveOnboardingProfileForUser(
       authUser,
       {
         name: "New Founder Studio",
@@ -272,11 +272,12 @@ describe("Google OAuth account rules, onboarding, and tenant isolation", () => {
       },
     );
 
-    expect(onboarded.onboardingComplete).toBe(true);
+    expect(onboarded.onboardingComplete).toBe(false);
     expect(onboarded.tenantId).toBeTruthy();
     expect(mem.tenants).toHaveLength(1);
     expect(mem.users[0]?.tenantId?.toString()).toBe(onboarded.tenantId);
     expect(mem.users[0]?.role).toBe("OWNER");
-    expect(mem.users[0]?.onboardingComplete).toBe(true);
+    expect(mem.users[0]?.onboardingComplete).toBe(false);
+    expect(mem.tenants[0]?.onboardingCompleted).toBe(false);
   });
 });

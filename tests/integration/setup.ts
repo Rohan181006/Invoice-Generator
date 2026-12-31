@@ -59,7 +59,7 @@ vi.mock("@/lib/auth/auth", () => ({
 let mongoServer: MongoMemoryServer | MongoMemoryReplSet | null = null;
 
 export async function startMemoryMongo(options?: { replicaSet?: boolean }): Promise<void> {
-  mongoServer = options?.replicaSet
+  mongoServer = options?.replicaSet !== false
     ? await MongoMemoryReplSet.create({ replSet: { count: 1 } })
     : await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongoServer.getUri();

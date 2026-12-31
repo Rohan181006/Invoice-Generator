@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { headers } from "next/headers";
 import { ForbiddenError } from "@/lib/errors";
 
@@ -23,9 +24,16 @@ export async function assertSameOrigin(): Promise<void> {
 }
 
 export function clientIp(requestHeaders: Headers): string {
+  if (process.env.NETLIFY === "true" || process.env.NODE_ENV === "production") {
+    const netlifyIp = requestHeaders.get("x-nf-client-connection-ip")?.trim();
+    return netlifyIp && isIP(netlifyIp) !== 0 ? netlifyIp : "unknown";
+  }
+
   const forwarded = requestHeaders.get("x-forwarded-for");
   if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
+    const ip = forwarded.split(",")[0]?.trim();
+    return ip && isIP(ip) !== 0 ? ip : "unknown";
   }
-  return requestHeaders.get("x-real-ip")?.trim() || "unknown";
+  const realIp = requestHeaders.get("x-real-ip")?.trim();
+  return realIp && isIP(realIp) !== 0 ? realIp : "unknown";
 }

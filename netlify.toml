@@ -4,3 +4,6 @@
 # SMTP_PASS, AUTH_SECRET and MONGODB_URI are still scanned.
 [build.environment]
   SECRETS_SCAN_OMIT_KEYS = "SMTP_USER,SMTP_HOST"
+
+[functions."drive-pdf-upload-reconcile"]
+  schedule = "*/5 * * * *"

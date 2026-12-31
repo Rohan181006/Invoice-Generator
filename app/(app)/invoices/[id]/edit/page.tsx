@@ -32,6 +32,7 @@ async function EditInvoiceContent({ id }: { id: string }) {
         </div>
         <InvoiceActions
           invoiceId={invoice.id}
+          recipientId={invoice.values.recipientId}
           status={invoice.status}
           paymentStatus={invoice.paymentStatus}
           balanceDue={invoice.totals.balanceDue}

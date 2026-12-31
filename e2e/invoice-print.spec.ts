@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { apiPost, signInSeededUserViaUi } from "./helpers/control";
-import { expectPdfTextToContain, normalizePdfText } from "./helpers/pdf-text";
+import { expectPdfTextNotToContain, expectPdfTextToContain } from "./helpers/pdf-text";
 import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
 
 type PageText = { widthPt: number; heightPt: number; text: string };
@@ -62,6 +62,47 @@ const ELEVEN_PARTICULARS = [
 ] as const;
 
 test.describe("Invoice print & PDF contract", () => {
+  test("does not prefetch every invoice print page from the list", async ({ page }) => {
+    const tag = `list-prefetch-${Date.now()}`;
+    await signInSeededUserViaUi(page, {
+      companyName: `Invoice list QA ${tag}`,
+      name: "Invoice list owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+
+    const recRes = await apiPost<{ recipient: { id: string } }>(page, "/api/recipients", {
+      name: "List Prefetch Client",
+      address: {
+        line1: "1 Cargo Road",
+        city: "New Delhi",
+        state: "Delhi",
+        stateCode: "07",
+        pincode: "110001",
+      },
+    });
+    expect(recRes.status).toBe(201);
+    const invRes = await apiPost<{ invoice: { id: string } }>(page, "/api/invoices", {
+      ...buildReferenceInvoiceForm(recRes.json.recipient.id, {
+        invoiceNumber: `INV-LIST-${tag}`,
+      }),
+    });
+    expect(invRes.status).toBe(201);
+
+    const printRequests: string[] = [];
+    page.on("request", (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.endsWith("/print") || pathname.endsWith("/edit")) {
+        printRequests.push(pathname);
+      }
+    });
+
+    await page.goto("/invoices");
+    await expect(page.getByText(`INV-LIST-${tag}`)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(printRequests).toEqual([]);
+  });
+
   test("prints one clean white A4 sheet with dark bold headings and no platform chrome", async ({
     page,
   }) => {
@@ -314,7 +355,7 @@ test.describe("Invoice print & PDF contract", () => {
     }
 
     function expectOnlyInvoiceContent(text: string) {
-      const lowered = normalizePdfText(text.toLowerCase());
+      const lowered = text.toLowerCase();
       for (const forbidden of [
         "netlify",
         "powered by",
@@ -335,7 +376,7 @@ test.describe("Invoice print & PDF contract", () => {
     expect(onePdf.pages[0]!.widthPt).toBeGreaterThan(590);
     expect(onePdf.pages[0]!.heightPt).toBeGreaterThan(838);
     expectOnlyInvoiceContent(onePdf.pages[0]!.text);
-    expect(onePdf.pages[0]!.text).toContain("Line Item #1");
+    expectPdfTextToContain(onePdf.pages[0]!.text, "Line Item #1");
 
     const eleven = await createInvoice(`INV-11ROW-${tag}`, 11);
     const elevenPdf = await readPdf(eleven.id);
@@ -347,7 +388,7 @@ test.describe("Invoice print & PDF contract", () => {
       "Customs Duty",
       "Service Charges",
     ]) {
-      expect(elevenPdf.pages[0]!.text).toContain(description);
+      expectPdfTextToContain(elevenPdf.pages[0]!.text, description);
     }
 
     const forty = await createInvoice(`INV-40ROW-${tag}`, 40);
@@ -356,6 +397,10 @@ test.describe("Invoice print & PDF contract", () => {
     expectOnlyInvoiceContent(fortyPdf.pages.map((p) => p.text).join(" "));
     expectPdfTextToContain(fortyPdf.pages[0]!.text, "PARTICULARS");
     expectPdfTextToContain(fortyPdf.pages[1]!.text, "PARTICULARS");
-    expectPdfTextToContain(fortyPdf.pages[fortyPdf.pages.length - 1]!.text, "Authorised signatory");
+    expectPdfTextToContain(
+      fortyPdf.pages[fortyPdf.pages.length - 1]!.text,
+      "Authorised signatory",
+    );
+    expectPdfTextNotToContain(fortyPdf.pages[0]!.text, "Authorised signatory");
   });
 });

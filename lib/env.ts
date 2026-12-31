@@ -49,6 +49,12 @@ const serverEnvSchema = z.object({
   GOOGLE_DRIVE_CLIENT_SECRET: z.string().trim().optional(),
   GOOGLE_DRIVE_REDIRECT_URI: z.string().trim().url("GOOGLE_DRIVE_REDIRECT_URI must be a valid URL").optional(),
   GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: z.string().trim().optional(),
+  DRIVE_PDF_WORKER_SECRET: z
+    .string()
+    .trim()
+    .min(32, "DRIVE_PDF_WORKER_SECRET must be at least 32 characters")
+    .refine((val) => !hasPlaceholderValue(val), "DRIVE_PDF_WORKER_SECRET still contains a placeholder value")
+    .optional(),
   SMTP_HOST: z.string().trim().optional(),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional(),
   SMTP_USER: z.string().trim().optional(),
@@ -124,6 +130,7 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     GOOGLE_DRIVE_CLIENT_SECRET: env.GOOGLE_DRIVE_CLIENT_SECRET,
     GOOGLE_DRIVE_REDIRECT_URI: env.GOOGLE_DRIVE_REDIRECT_URI?.trim() || undefined,
     GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: env.GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY,
+    DRIVE_PDF_WORKER_SECRET: env.DRIVE_PDF_WORKER_SECRET?.trim() || undefined,
     SMTP_HOST: env.SMTP_HOST,
     SMTP_PORT: env.SMTP_PORT?.trim() || undefined,
     SMTP_USER: env.SMTP_USER,
@@ -170,6 +177,11 @@ export function validateServerEnv(env: NodeJS.ProcessEnv = process.env): void {
     ) {
       throw new Error(
         "Invalid server environment configuration:\n  - GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key",
+      );
+    }
+    if (!parsed.data.DRIVE_PDF_WORKER_SECRET) {
+      throw new Error(
+        "Invalid server environment configuration:\n  - DRIVE_PDF_WORKER_SECRET must be set when configuring Google Drive uploads",
       );
     }
   }

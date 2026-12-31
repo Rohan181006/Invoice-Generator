@@ -46,8 +46,25 @@ describe("Drive model and environment contracts", () => {
           GOOGLE_DRIVE_CLIENT_SECRET: "drive-client-secret",
           GOOGLE_DRIVE_REDIRECT_URI: "http://localhost:3000/api/drive/oauth/callback",
           GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 0x7a).toString("base64"),
+          DRIVE_PDF_WORKER_SECRET: "a-local-worker-secret-with-at-least-32-characters",
         }),
       ),
+    ).not.toThrow();
+  });
+
+  it("requires a server-only upload worker secret when Drive uploads are configured", () => {
+    const configuredDrive = {
+      GOOGLE_DRIVE_CLIENT_ID: "drive-client-id",
+      GOOGLE_DRIVE_CLIENT_SECRET: "drive-client-secret",
+      GOOGLE_DRIVE_REDIRECT_URI: "http://localhost:3000/api/drive/oauth/callback",
+      GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 0x7a).toString("base64"),
+    };
+    expect(() => validateServerEnv(baseEnv(configuredDrive))).toThrow(/DRIVE_PDF_WORKER_SECRET/);
+    expect(() =>
+      validateServerEnv(baseEnv({
+        ...configuredDrive,
+        DRIVE_PDF_WORKER_SECRET: "a-local-worker-secret-with-at-least-32-characters",
+      })),
     ).not.toThrow();
   });
 

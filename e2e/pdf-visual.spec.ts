@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
-import { apiPost, signUpAndOnboardViaUi } from "./helpers/control";
-import { expectPdfTextToContain } from "./helpers/pdf-text";
+import { apiPost, signInSeededUserViaUi } from "./helpers/control";
+import { expectPdfTextNotToContain, expectPdfTextToContain } from "./helpers/pdf-text";
 import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
+import { REFERENCE_EXPECTED } from "../tests/fixtures/invoice-fixtures";
 
 async function extractPdfTextPerPage(pdfBuffer: Buffer): Promise<{
   numPages: number;
@@ -30,12 +31,13 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
   }) => {
     const tag = `pdf-${Date.now()}`;
     const companyName = `SR PDF Exports ${tag}`;
-    await signUpAndOnboardViaUi(page, {
+    await signInSeededUserViaUi(page, {
       companyName,
       name: "PDF Owner",
       email: `${tag}@example.com`,
       password: "StrongPassword1!",
-      uploadAssets: true,
+      stateCode: "36",
+      stateName: "Telangana",
     });
     const logo = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
@@ -61,12 +63,12 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
       address: {
         line1: 'Dock 9 & "Quay" <img src=x onerror=alert(1)>',
         line2: "",
-        city: "New Delhi",
-        state: "Delhi",
-        stateCode: "07",
-        pincode: "110001",
+        city: "Hyderabad",
+        state: "Telangana",
+        stateCode: "36",
+        pincode: "500032",
       },
-      gstin: "07AABCA1234F1Z5",
+      gstin: "36AABCA1234F1Z5",
       email: "imp@example.com",
       phone: "",
     });
@@ -96,11 +98,55 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     // PDF text extraction may insert a space after a soft hyphen break.
     const normalizeBreaks = (text: string) => text.replace(/-\s+/g, "-");
     expectPdfTextToContain(normalizeBreaks(p1Text), normalizeBreaks(companyName));
+    expectPdfTextToContain(p1Text, `INV/PDF1/${tag}`);
     expectPdfTextToContain(p1Text, "Global Importers");
-    expectPdfTextToContain(p1Text, "<script>alert(1)</script>");
+    expect(p1Text).toContain("<script>alert(1)</script>");
     expect(p1Text).toContain("₹");
-    expectPdfTextToContain(p1Text, "9,948.00");
-    expectPdfTextToContain(p1Text, "Rupees Nine Thousand Nine Hundred Forty Eight Only");
+    const formatExpectedRupees = (paise: number) =>
+      `${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+    expectPdfTextToContain(p1Text, formatExpectedRupees(REFERENCE_EXPECTED.totalTaxable));
+    expectPdfTextToContain(p1Text, formatExpectedRupees(REFERENCE_EXPECTED.totalNonTaxable));
+    expectPdfTextToContain(p1Text, `CGST 9%`);
+    expectPdfTextToContain(p1Text, `SGST 9%`);
+    expectPdfTextToContain(p1Text, formatExpectedRupees(REFERENCE_EXPECTED.totalCGST));
+    expectPdfTextToContain(p1Text, formatExpectedRupees(REFERENCE_EXPECTED.totalSGST));
+    expectPdfTextToContain(p1Text, "Grand total");
+    expectPdfTextToContain(p1Text, formatExpectedRupees(REFERENCE_EXPECTED.grandTotal));
+    expectPdfTextToContain(p1Text, REFERENCE_EXPECTED.amountInWords);
+    for (const description of [
+      "Documentation Charges",
+      "Service Charges",
+      "Handling Charges",
+      "Clearance Charges",
+      "Transportation Charges",
+      "Customs Receipted Fee",
+    ]) {
+      expectPdfTextToContain(p1Text, description);
+    }
+    const shipmentText = p1Text.toUpperCase();
+    for (const label of [
+      "BE NUMBER",
+      "BE DATE",
+      "SHIPMENT DESCRIPTION",
+      "DUTY",
+      "ASSESSABLE VALUE",
+      "PACKAGES",
+      "WEIGHT",
+      "HAWB NO.",
+      "HAWB DATE",
+      "MAWB NO.",
+      "MAWB DATE",
+    ]) {
+      expect(shipmentText).toContain(label);
+    }
+    expectPdfTextToContain(p1Text, "5279533");
+    expectPdfTextToContain(p1Text, "24 Nov 2026");
+    expectPdfTextToContain(p1Text, "AL Frame");
+    expectPdfTextToContain(p1Text, "9,591.00");
+    expectPdfTextToContain(p1Text, "19,573.00");
+    expectPdfTextToContain(p1Text, "1");
+    expectPdfTextToContain(p1Text, "84");
+    expectPdfTextToContain(p1Text, "61858660862");
 
     const documentTask = pdfjsLib.getDocument({ data: new Uint8Array(pdf1Buffer) });
     try {
@@ -179,8 +225,8 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
 
     // Signature/final totals appear on the last page, NOT earlier pages
     const lastIdx = pdf40Parsed.pages.length - 1;
-    expect(pdf40Parsed.pages[lastIdx]!.text).toContain("Authorised signatory");
-    expect(pdf40Parsed.pages[0]!.text).not.toContain("Authorised signatory");
+    expectPdfTextToContain(pdf40Parsed.pages[lastIdx]!.text, "Authorised signatory");
+    expectPdfTextNotToContain(pdf40Parsed.pages[0]!.text, "Authorised signatory");
 
     // 3. 15-particular invoice (with shipment row, terms & signature) fits cleanly on 1 single page
     const rows15 = Array.from({ length: 15 }, (_, i) => ({
@@ -204,8 +250,8 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     expect(pdf15Res.status()).toBe(200);
     const pdf15Parsed = await extractPdfTextPerPage(await pdf15Res.body());
     expect(pdf15Parsed.numPages).toBe(1);
-    expect(pdf15Parsed.pages[0]!.text).toContain("Single Page Service Line #15");
-    expect(pdf15Parsed.pages[0]!.text).toContain("Authorised signatory");
+    expectPdfTextToContain(pdf15Parsed.pages[0]!.text, "Single Page Service Line #15");
+    expectPdfTextToContain(pdf15Parsed.pages[0]!.text, "Authorised signatory");
   });
 
   test("visual baseline checks on public auth and invoice sheet screens", async ({ page }) => {

@@ -9,8 +9,8 @@ import {
   companyProfileSchema,
   onboardingProfileSchema,
 } from "@/schemas/tenant";
-import { getCompanyProfile } from "@/services/company.service";
-import { completeOnboardingForUser } from "@/services/tenant.service";
+import { getCompanyProfile, updateCompanyProfile } from "@/services/company.service";
+import { saveOnboardingProfileForUser } from "@/services/tenant.service";
 
 export async function GET() {
   try {
@@ -53,7 +53,20 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const result = await completeOnboardingForUser(authUser, parsed.data);
+    const result = authUser.tenantId && authUser.onboardingComplete
+      ? {
+          profile: await updateCompanyProfile(
+            {
+              tenantId: authUser.tenantId,
+              userId: authUser.userId,
+              role: authUser.role,
+            },
+            parsed.data,
+          ),
+          tenantId: authUser.tenantId,
+          onboardingComplete: true,
+        }
+      : await saveOnboardingProfileForUser(authUser, parsed.data);
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof AppError) {

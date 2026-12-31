@@ -114,8 +114,8 @@ export function SignUpForm({
 
   return (
     <AuthLayout
-      title="Create your account"
-      subtitle="Start sending professional invoices today"
+      title="Create account"
+      subtitle="Create your account with your email and password."
       embedded={embedded}
     >
       <AuthToast
@@ -124,14 +124,7 @@ export function SignUpForm({
         embedded={embedded}
       />
 
-      <div className="space-y-5">
-        <GoogleAuthSection
-          disabled={isSubmitting}
-          embedded={embedded}
-          onError={(message) => setServerError(message)}
-        />
-
-        <form onSubmit={onSubmit} className="space-y-5" noValidate>
+      <form onSubmit={onSubmit} className="space-y-5" noValidate>
           <AuthTextField
             id={`${idPrefix}-companyName`}
             label="Company name"
@@ -225,6 +218,18 @@ export function SignUpForm({
             </div>
           )}
 
+          <div className="flex items-center gap-3 text-xs text-muted-foreground" role="separator" aria-label="or">
+            <span className="h-px flex-1 bg-border" />
+            <span>or</span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <GoogleAuthSection
+            disabled={isSubmitting}
+            embedded={embedded}
+            onError={(message) => setServerError(message)}
+          />
+
           <AuthSubmitButton
             loading={isSubmitting || resending}
             loadingLabel={requiresEmailVerification && !verificationEmail || resending ? "Sending code…" : "Creating account…"}
@@ -240,8 +245,7 @@ export function SignUpForm({
               Sign in
             </Link>
           </p>
-        </form>
-      </div>
+      </form>
     </AuthLayout>
   );
 }

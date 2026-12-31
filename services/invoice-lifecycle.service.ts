@@ -17,6 +17,10 @@ import { writeAuditLog } from "./audit.service";
 import { draftRevisionFilter, getInvoiceDocument } from "./invoice.service";
 import { nextInvoiceNumber } from "./invoice-number.service";
 import { buildInvoiceReview } from "./invoice-print.service";
+import {
+  dispatchDrivePdfUploadJob,
+  ensureFinalizedInvoicePdfUploadJob,
+} from "@/lib/drive/invoice-pdfs";
 
 export function derivePaymentStatus(grandTotal: number, paid: number): PaymentStatus {
   if (paid <= 0) {
@@ -46,6 +50,8 @@ export async function finalizeInvoice(
     if (!matchesReview(invoice)) throw conflict;
     if (invoice.finalizationAuditPending) invalidateInvoiceLifecycleCaches(ctx.tenantId);
     await deliverFinalizationAudit(invoice);
+    const uploadJob = await ensureFinalizedInvoicePdfUploadJob(ctx, id);
+    await dispatchDrivePdfUploadJob(uploadJob);
     return toInvoiceDetail(invoice);
   }
   if (invoice.status !== "DRAFT") {
@@ -107,6 +113,8 @@ export async function finalizeInvoice(
 
   invalidateInvoiceLifecycleCaches(ctx.tenantId);
   await deliverFinalizationAudit(updated);
+  const uploadJob = await ensureFinalizedInvoicePdfUploadJob(ctx, id);
+  await dispatchDrivePdfUploadJob(uploadJob);
   return toInvoiceDetail(updated);
 }
 

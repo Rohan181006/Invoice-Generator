@@ -103,21 +103,6 @@
   color: var(--invoice-ink-subtle);
 }
 
-.invoice-document .doc-monogram {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 11mm;
-  height: 11mm;
-  border-radius: 2.2mm;
-  background: var(--invoice-accent);
-  color: #ffffff;
-  font-weight: var(--invoice-weight-title);
-  font-size: 12pt;
-  letter-spacing: 0.02em;
-  flex-shrink: 0;
-}
-
 .invoice-document .doc-topline {
   display: flex;
   justify-content: space-between;
@@ -238,12 +223,10 @@
   width: 15%;
 }
 
-/* BE/SB, HAWB and MAWB identifiers must never break mid-value. */
+/* Shipment identifiers and dates must never break mid-value. */
 .invoice-document .doc-shipment td:nth-child(1),
-.invoice-document .doc-shipment td:nth-child(5),
-.invoice-document .doc-shipment td:nth-child(6),
-.invoice-document .doc-shipment td:nth-child(7),
-.invoice-document .doc-shipment td:nth-child(8) {
+.invoice-document .doc-shipment td:nth-child(8),
+.invoice-document .doc-shipment td:nth-child(7) {
   white-space: nowrap;
 }
 

@@ -48,15 +48,17 @@ beforeEach(async () => {
   setEmailHookForTest((msg) => {
     sentEmails.push(msg);
   });
-  resetRateLimit("signup:127.0.0.1");
-  resetRateLimit("signup:unknown");
-  resetRateLimit("signup-ip:127.0.0.1");
-  resetRateLimit("signup-ip:unknown");
-  resetRateLimit("signup-verification:127.0.0.1");
-  resetRateLimit("signup-verification:unknown");
-  resetRateLimit("pw-request-ip:127.0.0.1");
-  resetRateLimit("pw-verify-ip:127.0.0.1");
-  resetRateLimit("pw-reset-ip:127.0.0.1");
+  await Promise.all([
+    resetRateLimit("signup:127.0.0.1"),
+    resetRateLimit("signup:unknown"),
+    resetRateLimit("signup-ip:127.0.0.1"),
+    resetRateLimit("signup-ip:unknown"),
+    resetRateLimit("signup-verification:127.0.0.1"),
+    resetRateLimit("signup-verification:unknown"),
+    resetRateLimit("pw-request-ip:127.0.0.1"),
+    resetRateLimit("pw-verify-ip:127.0.0.1"),
+    resetRateLimit("pw-reset-ip:127.0.0.1"),
+  ]);
 });
 
 afterEach(() => {
@@ -94,36 +96,81 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
     expect(res2.status).toBe(409);
   });
 
-  it("rate limits repeated signup attempts per email without blocking distinct accounts", async () => {
-    const statuses = await Promise.all(
+  it("limits signup to thirty requests per trusted IP per hour", async () => {
+    const responses = [];
+    for (let index = 0; index < 31; index += 1) {
+      responses.push(
+        await signupHandler(
+          makeJsonRequest(
+            "http://localhost:3000/api/auth/signup",
+            "POST",
+            {},
+            { "x-forwarded-for": "198.51.100.42" },
+          ),
+        ),
+      );
+    }
+
+    expect(responses.slice(0, 30).map((response) => response.status)).toEqual(
+      Array.from({ length: 30 }, () => 400),
+    );
+    expect(responses[30]?.status).toBe(429);
+    const retryAfter = Number(responses[30]?.headers.get("Retry-After"));
+    expect(Number.isInteger(retryAfter)).toBe(true);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60 * 60);
+  });
+
+  it("allows distinct signup accounts from one shared IP below the trusted-IP limit", async () => {
+    const responses = await Promise.all(
       Array.from({ length: 6 }, (_, index) =>
         signupHandler(
-          makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
-            companyName: `Distinct Signup ${index}`,
-            name: "QA Owner",
-            email: `distinct.signup.${index}@example.com`,
-            password: "Password1!",
-            confirmPassword: "Password1!",
-          }),
+          makeJsonRequest(
+            "http://localhost:3000/api/auth/signup",
+            "POST",
+            {
+              companyName: `Shared IP Signup ${index}`,
+              name: "QA Owner",
+              email: `shared.ip.${index}@example.com`,
+              password: "Password1!",
+              confirmPassword: "Password1!",
+            },
+            { "x-forwarded-for": "198.51.100.43" },
+          ),
         ),
       ),
     );
-    expect(statuses.map((response) => response.status)).toEqual([201, 201, 201, 201, 201, 201]);
 
-    const repeatedStatuses: number[] = [];
+    expect(responses.map((response) => response.status)).toEqual([201, 201, 201, 201, 201, 201]);
+  });
+
+  it("normalizes signup emails before applying the five-per-email limit", async () => {
+    const statuses = [];
+    let deniedResponse: Response | undefined;
     for (let index = 0; index < 6; index += 1) {
       const response = await signupHandler(
-        makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
-          companyName: "Repeated Signup",
-          name: "QA Owner",
-          email: "repeated.signup@example.com",
-          password: "Password1!",
-          confirmPassword: "Password1!",
-        }),
+        makeJsonRequest(
+          "http://localhost:3000/api/auth/signup",
+          "POST",
+          {
+            companyName: `Email Limit Corp ${index}`,
+            name: "QA Owner",
+            email: index % 2 === 0 ? " REPEATED.LIMIT@example.com " : "repeated.limit@example.com",
+            password: "Password1!",
+            confirmPassword: "Password1!",
+          },
+          { "x-forwarded-for": `198.51.100.${50 + index}` },
+        ),
       );
-      repeatedStatuses.push(response.status);
+      statuses.push(response.status);
+      if (response.status === 429) deniedResponse = response;
     }
-    expect(repeatedStatuses.filter((status) => status === 429).length).toBeGreaterThan(0);
+
+    expect(statuses).toEqual([201, 409, 409, 409, 409, 429]);
+    const retryAfter = Number(deniedResponse?.headers.get("Retry-After"));
+    expect(Number.isInteger(retryAfter)).toBe(true);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60 * 60);
   });
 
   it("provisions a private owner after the signup mailbox confirms the code", async () => {

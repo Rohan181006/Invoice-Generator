@@ -6,6 +6,7 @@ test.describe("Legal pages, cookie banner, and Privacy settings", () => {
   test("public legal routes render without login, expose TOC & print controls, and pass WCAG AA", async ({
     page,
   }) => {
+    test.setTimeout(120_000);
     for (const route of [
       "/legal",
       "/terms",

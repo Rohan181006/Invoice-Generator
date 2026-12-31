@@ -7,6 +7,29 @@ function uniqueTag(prefix: string): string {
 }
 
 test.describe("Workspace features: onboarding queue, shared particulars, details gate, and recipient statements", () => {
+  test("does not preload every workspace route from the dashboard sidebar", async ({ page }) => {
+    const tag = uniqueTag("sidebar-prefetch");
+    await signInSeededUserViaUi(page, {
+      companyName: `Sidebar QA ${tag}`,
+      name: "Sidebar Owner",
+      email: `${tag}@example.com`,
+      password: "StrongPassword1!",
+    });
+
+    const sidebarPrefetches: string[] = [];
+    page.on("request", (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname === "/payments") {
+        sidebarPrefetches.push(pathname);
+      }
+    });
+
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { name: "Welcome to your workspace" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(sidebarPrefetches).toEqual([]);
+  });
+
   test("new owner completes numbering setup, adds a shared particular, and works through the details gate", async ({
     page,
   }) => {
@@ -39,9 +62,7 @@ test.describe("Workspace features: onboarding queue, shared particulars, details
     await page.reload();
     await expect(page.getByRole("heading", { name: "Welcome to your workspace" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Add your shared particulars" })).toBeVisible();
-
-    await page.getByRole("link", { name: "Add particulars" }).click();
+    await page.getByRole("link", { name: "Add your shared particulars" }).click();
     await page.waitForURL((url) => url.pathname === "/particulars");
     await page.getByRole("button", { name: "Add particular" }).click();
     await expect(page.getByRole("heading", { name: "Add particular" })).toBeVisible();

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
@@ -14,6 +15,7 @@ import { PAYMENT_MODES } from "@/schemas/payment";
 
 type Props = {
   invoiceId: string;
+  recipientId: string;
   status: InvoiceStatus;
   paymentStatus: PaymentStatus;
   balanceDue: number;
@@ -27,6 +29,7 @@ function localDateTimeValue(date: Date): string {
 
 export function InvoiceActions({
   invoiceId,
+  recipientId,
   status,
   paymentStatus,
   balanceDue,
@@ -86,7 +89,7 @@ export function InvoiceActions({
   return (
     <div className="space-y-6">
       <div className="space-y-3 rounded-md border bg-muted/30 p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold">Payments</h2>
             <div className="mt-1 flex items-center gap-2">
@@ -96,22 +99,29 @@ export function InvoiceActions({
               </span>
             </div>
           </div>
-          <Button
-            variant="destructive"
-            disabled={busy}
-            onClick={async () => {
-              const reason = window.prompt("Cancellation reason");
-              if (!reason) {
-                return;
-              }
-              const ok = await post("cancel", { reason });
-              if (ok) {
-                setMessage("Invoice cancelled");
-              }
-            }}
-          >
-            Cancel invoice
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/payments?recipientId=${encodeURIComponent(recipientId)}`}>
+                Open recipient payments
+              </Link>
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                const reason = window.prompt("Cancellation reason");
+                if (!reason) {
+                  return;
+                }
+                const ok = await post("cancel", { reason });
+                if (ok) {
+                  setMessage("Invoice cancelled");
+                }
+              }}
+            >
+              Cancel invoice
+            </Button>
+          </div>
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">

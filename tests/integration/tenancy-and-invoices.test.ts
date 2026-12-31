@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { calculateInvoice } from "@/lib/gst/calculate";
 import type { InvoiceDetail } from "@/lib/invoices/serialize";
 import { AuditLogModel } from "@/models/audit-log.model";
+import { InvoicePdfFileModel } from "@/models/invoice-pdf-file.model";
 import { InvoiceModel } from "@/models/invoice.model";
 import {
   GET as downloadFileHandler,
@@ -612,7 +613,21 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
     }
   });
 
-  it("returns finalized PDFs when Drive fails and attempts upload on cache miss and hit", async () => {
+  it("creates one durable upload job when finalization is replayed", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const url = `http://localhost:3000/api/invoices/${invoice.id}`;
+
+    expect((await finalizeInvoiceHandler(makeJsonRequest(`${url}/finalize`, "POST"), { params })).status).toBe(200);
+    expect((await finalizeInvoiceHandler(makeJsonRequest(`${url}/finalize`, "POST"), { params })).status).toBe(200);
+
+    const jobs = await InvoicePdfFileModel.find({ tenantId: ctxA.tenantId, invoiceId: invoice.id }).lean();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ state: "PAUSED", attemptCount: 0, lastError: "" });
+  });
+
+  it("returns finalized PDFs without calling Drive on cache miss or cache hit", async () => {
     const { ctxA, recA } = await seedTwoTenants();
     setSessionIdentity(ctxA);
     const { invoice, params } = await createReferenceDraft(recA.id);
@@ -632,14 +647,39 @@ describe("Tenant isolation, server recomputation, lifecycle, concurrency, and da
       expect(second.status).toBe(200);
       expect(Buffer.from(await second.arrayBuffer())).toEqual(renderedPdf);
       expect(render).toHaveBeenCalledOnce();
-      expect(upload).toHaveBeenCalledTimes(2);
-      expect(upload).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({ tenantId: ctxA.tenantId, invoiceId: invoice.id, bytes: renderedPdf }),
-      );
+      expect(upload).not.toHaveBeenCalled();
     } finally {
       render.mockRestore();
       upload.mockRestore();
+    }
+  });
+
+  it("backfills durable Drive upload jobs when a legacy finalized PDF is viewed", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id);
+    const url = `http://localhost:3000/api/invoices/${invoice.id}`;
+    expect((await finalizeInvoiceHandler(makeJsonRequest(`${url}/finalize`, "POST"), { params })).status).toBe(200);
+    await InvoicePdfFileModel.deleteMany({ tenantId: ctxA.tenantId, invoiceId: invoice.id });
+    const render = vi.spyOn(pdfBrowser, "renderInvoicePdfFromUrl").mockResolvedValue(Buffer.from("%PDF-1.7"));
+
+    try {
+      const first = await getInvoicePdfHandler(new NextRequest(`${url}/pdf`), { params });
+      expect(first.status).toBe(200);
+      expect(
+        await InvoicePdfFileModel.countDocuments({ tenantId: ctxA.tenantId, invoiceId: invoice.id }),
+      ).toBe(1);
+
+      await InvoicePdfFileModel.deleteMany({ tenantId: ctxA.tenantId, invoiceId: invoice.id });
+      const second = await getInvoicePdfHandler(new NextRequest(`${url}/pdf`), { params });
+      expect(second.status).toBe(200);
+      expect(second.headers.get("X-PDF-Cache")).toBe("HIT");
+      expect(
+        await InvoicePdfFileModel.countDocuments({ tenantId: ctxA.tenantId, invoiceId: invoice.id }),
+      ).toBe(1);
+      expect(render).toHaveBeenCalledOnce();
+    } finally {
+      render.mockRestore();
     }
   });
 

@@ -12,12 +12,14 @@ import { getTenantContext } from "@/lib/tenancy/context";
 import { scopedFindById, toObjectId } from "@/lib/tenancy/scope";
 import { InvoiceModel } from "@/models/invoice.model";
 import { getInvoicePrintModel } from "@/services/invoice-print.service";
-import { uploadInvoicePdfToDrive } from "@/lib/drive/invoice-pdfs";
+import {
+  dispatchDrivePdfUploadJob,
+  ensureFinalizedInvoicePdfUploadJob,
+  invoicePdfVersionKey,
+} from "@/lib/drive/invoice-pdfs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const RENDER_VERSION = "pdf-v3";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -33,23 +35,15 @@ function isBrowserMissing(error: unknown): boolean {
   );
 }
 
-async function uploadFinalizedPdfBestEffort(
-  tenantId: string,
+async function queueFinalizedDriveUploadBestEffort(
+  ctx: Awaited<ReturnType<typeof getTenantContext>>,
   invoiceId: string,
-  invoiceNumber: string,
-  versionKey: string,
-  bytes: Buffer,
 ): Promise<void> {
   try {
-    await uploadInvoicePdfToDrive({
-      tenantId,
-      invoiceId,
-      versionKey,
-      filename: `${safeFilename(invoiceNumber)}.pdf`,
-      bytes,
-    });
+    const job = await ensureFinalizedInvoicePdfUploadJob(ctx, invoiceId);
+    await dispatchDrivePdfUploadJob(job);
   } catch {
-    // Google Drive is optional; local PDF delivery must remain successful.
+    // PDF delivery must not fail when optional Drive queueing is unavailable.
   }
 }
 
@@ -70,7 +64,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
       throw new NotFoundError("Invoice not found");
     }
 
-    const versionKey = `${RENDER_VERSION}-${meta.status}-${new Date(meta.updatedAt).getTime()}`;
+    const versionKey = invoicePdfVersionKey(meta.status, meta.updatedAt);
     // Legacy documents may still resolve missing snapshot fields from the live profile.
     const cacheable = meta.status === "FINAL" && Boolean(meta.snapshotVersion);
     if (cacheable) {
@@ -78,13 +72,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
         getCachedInvoicePdf(ctx, id, versionKey),
       );
       if (cached) {
-        await uploadFinalizedPdfBestEffort(
-          ctx.tenantId,
-          id,
-          meta.invoiceNumber ?? "invoice",
-          versionKey,
-          cached,
-        );
+        await queueFinalizedDriveUploadBestEffort(ctx, id);
         return new NextResponse(new Uint8Array(cached), {
           status: 200,
           headers: {
@@ -100,7 +88,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
 
     // Rendering is the expensive path (Chromium). Cached PDFs above stay cheap,
     // so only throttle actual renders per user.
-    const pdfRateLimit = checkRateLimit(`invoice-pdf-render:${ctx.userId}`, {
+    const pdfRateLimit = await checkRateLimit(`invoice-pdf-render:${ctx.userId}`, {
       limit: 30,
       windowMs: 60 * 1000,
     });
@@ -134,13 +122,7 @@ export async function GET(_request: NextRequest, { params }: RouteContext) {
           saveCachedInvoicePdf(ctx, id, versionKey, pdf).catch(() => undefined),
         );
       }
-      await uploadFinalizedPdfBestEffort(
-        ctx.tenantId,
-        id,
-        model.invoiceNumber,
-        versionKey,
-        pdf,
-      );
+      await queueFinalizedDriveUploadBestEffort(ctx, id);
     }
 
     return new NextResponse(new Uint8Array(pdf), {

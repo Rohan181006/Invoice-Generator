@@ -64,6 +64,7 @@ export function ResetPasswordForm({ embedded = false }: { embedded?: boolean }) 
       title="Set a new password"
       subtitle="Choose a strong password for your Invoice Studio account"
       embedded={embedded}
+      recovery
     >
       <AuthToast
         message={serverError}

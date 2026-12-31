@@ -1,18 +1,15 @@
 import { NextResponse } from "next/server";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { getDriveConnectionStatus } from "@/lib/drive/oauth";
-import { InvoicePdfFileModel } from "@/models/invoice-pdf-file.model";
+import { getTenantDrivePdfUploadCounts } from "@/lib/drive/invoice-pdfs";
 import { driveApiError } from "@/lib/drive/errors";
 
 export async function GET() {
   try {
     const ctx = await getTenantContext();
     const connection = await getDriveConnectionStatus(ctx.tenantId);
-    const [pending, failed] = await Promise.all([
-      InvoicePdfFileModel.countDocuments({ tenantId: ctx.tenantId, state: "PENDING" }),
-      InvoicePdfFileModel.countDocuments({ tenantId: ctx.tenantId, state: "FAILED" }),
-    ]);
-    return NextResponse.json({ ...connection, uploads: { pending, failed } });
+    const uploads = await getTenantDrivePdfUploadCounts(ctx.tenantId);
+    return NextResponse.json({ ...connection, uploads });
   } catch (error) {
     return driveApiError(error, "Loading Google Drive status failed");
   }

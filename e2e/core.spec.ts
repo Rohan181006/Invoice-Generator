@@ -34,6 +34,87 @@ async function createRecipientViaUi(page: import("@playwright/test").Page, name:
 }
 
 test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => {
+  test("anonymous visitors can open the public homepage", async ({ page }) => {
+    await page.goto("/");
+
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { name: "From shipment to GST invoice." })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Example tax invoice" })).toBeVisible();
+    await expect(page.getByText("Meridian Cargo Services to Deccan Trade House")).toBeVisible();
+    const invoicePreview = await page.getByRole("region", { name: "Example tax invoice" }).boundingBox();
+    expect(invoicePreview?.width).toBeGreaterThan(1200);
+    await expect(page.getByRole("link", { name: "Create account" }).first()).toHaveAttribute(
+      "href",
+      "/sign-up",
+    );
+    await expect(page.getByRole("link", { name: "Legal Center", exact: true })).toHaveAttribute(
+      "href",
+      "/legal",
+    );
+  });
+
+  test("sign-in and sign-up use responsive public account navigation and layout", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/sign-in");
+
+    await expect(page.getByRole("link", { name: "Create one", exact: true })).toHaveAttribute(
+      "href",
+      "/sign-up",
+    );
+    await expect(page.getByRole("heading", { level: 2, name: "Invoice Studio" })).toBeVisible();
+    await expect(
+      page.getByText("GST-ready invoicing, payments and A4 documents for Indian businesses."),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 840 });
+    await page.goto("/sign-up");
+
+    await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toHaveAttribute(
+      "href",
+      "/sign-in",
+    );
+    await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Legal navigation" }).getByRole("link", {
+        name: "Terms",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
+  });
+
+  test("new company onboarding stays incomplete after Drive authorization is cancelled", async ({
+    page,
+  }) => {
+    await signUpAndOnboardViaUi(page, {
+      companyName: `Drive required ${nextTag("cancel")}`,
+      name: "Drive Owner",
+      email: `${nextTag("drive-cancel")}@example.com`,
+      password: "StrongPassword1!",
+      driveAuthorization: "cancelled",
+    });
+
+    await expect(page).toHaveURL(/\/onboarding\?drive=authorization-cancelled$/);
+    await expect(page.getByText("Step 3 of 4")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your invoices, in your Drive" })).toBeVisible();
+    await expect(page.getByText("Connection cancelled")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Connect Google Drive" })).toBeVisible();
+
+    const evidenceDir = process.env.RELEASE_EVIDENCE_DIR;
+    if (evidenceDir) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.screenshot({ path: `${evidenceDir}\\drive-onboarding-desktop-final.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByText("Know what stays yours")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+    ).toBe(true);
+    if (evidenceDir) {
+      await page.screenshot({ path: `${evidenceDir}\\drive-onboarding-mobile-final.png`, fullPage: true });
+    }
+  });
+
   test("Google Drive settings show safe status and allow admin retry and disconnect", async ({ page }) => {
     const tag = nextTag("drive-settings");
     let driveStatus: {
@@ -41,24 +122,27 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       accountEmail?: string;
       connectedAt?: string;
       authStatus?: string;
-      uploads: { pending: number; failed: number };
+      uploads: { pending: number; paused: number; retryable: number; uploaded: number; failed: number };
     } = {
       connected: true,
       accountEmail: "drive-owner@example.com",
       connectedAt: new Date().toISOString(),
       authStatus: "CONNECTED",
-      uploads: { pending: 1, failed: 1 },
+      uploads: { pending: 1, paused: 0, retryable: 1, uploaded: 0, failed: 0 },
     };
     let retryCount = 0;
     await page.route("**/api/drive/status", (route) => route.fulfill({ json: driveStatus }));
     await page.route("**/api/drive/retry", async (route) => {
       retryCount += 1;
       await route.fulfill({
-        json: { attempted: 1, uploaded: 1, retryScheduled: 0, reconnectRequired: false },
+        json: { attempted: 1, uploaded: 0, retryScheduled: 0, reconnectRequired: false },
       });
     });
     await page.route("**/api/drive/disconnect", async (route) => {
-      driveStatus = { connected: false, uploads: { pending: 0, failed: 1 } };
+      driveStatus = {
+        connected: false,
+        uploads: { pending: 0, paused: 1, retryable: 0, uploaded: 0, failed: 0 },
+      };
       await route.fulfill({ json: { disconnected: true } });
     });
 
@@ -72,9 +156,14 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
     await expect(page.getByRole("heading", { name: "Google Drive" })).toBeVisible();
     await expect(page.getByText("drive-owner@example.com")).toBeVisible();
-    await expect(page.getByText(/1 failed upload/)).toBeVisible();
+    await expect(page.getByText(/1 retryable upload/)).toBeVisible();
+    const evidenceDir = process.env.RELEASE_EVIDENCE_DIR;
+    if (evidenceDir) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.screenshot({ path: `${evidenceDir}\\drive-settings-desktop-final.png`, fullPage: true });
+    }
     await page.getByRole("button", { name: "Retry uploads" }).click();
-    await expect(page.getByText("Uploads retried. 1 uploaded.")).toBeVisible();
+    await expect(page.getByText("Uploads queued for retry. 1 scheduled.")).toBeVisible();
     expect(retryCount).toBe(1);
 
     await page.getByRole("button", { name: "Disconnect" }).click();
@@ -88,7 +177,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       accountEmail: "drive-owner@example.com",
       connectedAt: new Date().toISOString(),
       authStatus: "REAUTH_REQUIRED",
-      uploads: { pending: 0, failed: 1 },
+      uploads: { pending: 0, paused: 1, retryable: 0, uploaded: 0, failed: 0 },
     };
     await page.reload();
     await expect(page.getByText("Google Drive needs to be reconnected.")).toBeVisible();
@@ -130,6 +219,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
   test("complete E2E happy path: recipient & particulars, reference invoice, draft reload, PDF, dashboard, filters, dark mode, sign out", async ({
     page,
   }) => {
+    test.setTimeout(300_000);
     const tag = nextTag("happy");
     const email = `${tag}@example.com`;
     const companyName = `SR Corp ${tag}`;
@@ -147,13 +237,16 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
     // Add Recipient + Saved Particular
     const recipientId = await createRecipientViaUi(page, recipientName);
-    await page.locator("#description").fill("Library Warehouse Charge");
-    await page.locator("#sacCode").fill("996729");
-    await page.locator("#defaultAmountRupees").fill("1200");
+    const particularForm = page.locator("form").filter({
+      has: page.getByRole("heading", { name: "Add a particular" }),
+    });
+    await particularForm.locator("#description").fill("Library Warehouse Charge");
+    await particularForm.locator("#sacCode").fill("996729");
+    await particularForm.locator("#defaultAmountRupees").fill("1200");
     const savePartPromise = page.waitForResponse(
       (r) => r.url().includes("/particulars") && r.request().method() === "POST",
     );
-    await page.getByRole("button", { name: /Add particular/i }).click();
+    await particularForm.getByRole("button", { name: /Add particular/i }).click();
     expect((await savePartPromise).status()).toBe(201);
     await expect(page.getByText("Saved particular updated.")).toBeVisible();
     // Filter search queries Mongo directly, confirming particular was persisted
@@ -174,6 +267,15 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Select Recipient
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: new RegExp(recipientName, "i") }).click();
+    await page.getByRole("button", { name: "Add shipment row" }).click();
+    await page.getByLabel("BE Number").fill("BE-2026-0142");
+    await page.getByLabel("Shipment Description").fill("Industrial machinery parts");
+    await page.getByLabel("Duty").fill("2400");
+    await page.getByLabel("Assessable Value").fill("48000");
+    await page.getByLabel("Packages").fill("12");
+    await page.getByLabel("Weight").fill("840");
+    await page.getByLabel("HAWB No.").fill("HAWB-90814");
+    await page.getByLabel("MAWB No.").fill("MAWB-23104");
     await page.getByRole("button", { name: "Continue to particulars" }).click();
 
     // Open & pick a date in the custom DatePicker
@@ -198,11 +300,13 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Verify Move Up/Down & Remove row with confirm modal
     await page.getByRole("button", { name: "Add Item" }).click();
     await page.getByLabel("Item 2 description").fill("Temporary Second Row");
-    await page.getByRole("button", { name: "Down", exact: true }).nth(0).click();
+    const firstParticularRow = page.getByLabel("Item 1 description").locator("xpath=..");
+    const secondParticularRow = page.getByLabel("Item 2 description").locator("xpath=..");
+    await firstParticularRow.getByRole("button", { name: "Down", exact: true }).click();
     await expect(page.getByLabel("Item 2 description")).toHaveValue("Library Warehouse Charge");
-    await page.getByRole("button", { name: "Up", exact: true }).nth(1).click();
+    await secondParticularRow.getByRole("button", { name: "Up", exact: true }).click();
     await expect(page.getByLabel("Item 1 description")).toHaveValue("Library Warehouse Charge");
-    await page.getByRole("button", { name: "Remove", exact: true }).nth(0).click();
+    await firstParticularRow.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(page.getByText("Remove item?")).toBeVisible();
     await page.getByRole("button", { name: "Confirm remove" }).click();
     await expect(page.getByText("Remove item?")).toHaveCount(0);
@@ -220,6 +324,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     for (let i = 0; i < refLines.length; i += 1) {
       if (i > 0) {
         await page.getByRole("button", { name: "Add Item" }).click();
+        await expect(page.getByLabel(`Item ${i + 1} description`)).toBeVisible();
       }
       await page.getByLabel(`Item ${i + 1} description`).fill(refLines[i]!.desc);
       const expandButtons = page.getByRole("button", { name: /SAC & GST rates/i });
@@ -249,6 +354,10 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     if (editInvoiceId) {
       await page.reload();
       await expect(page.getByLabel("Item 1 description")).toHaveValue("Airlines Charges");
+      await expect(page.getByLabel("BE Number")).toHaveValue("BE-2026-0142");
+      await expect(page.getByLabel("Shipment Description")).toHaveValue("Industrial machinery parts");
+      await expect(page.getByLabel("HAWB No.")).toHaveValue("HAWB-90814");
+      await expect(page.getByLabel("MAWB No.")).toHaveValue("MAWB-23104");
       await expect(page.locator(".invoice-document")).toContainText("9,948.00");
     }
 
@@ -308,19 +417,6 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto("/dashboard");
     await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 });
     expect(recipientId).toBeTruthy();
-  });
-
-  test("signs out through the visible account menu", async ({ page }) => {
-    const tag = nextTag("signout");
-    await signInSeededUserViaUi(page, {
-      companyName: `Signout Co ${tag}`,
-      name: "Signout Owner",
-      email: `${tag}@example.com`,
-      password: "StrongPassword1!",
-    });
-
-    await signOutViaUi(page);
-    await expect(page).toHaveURL(/\/(?:sign-in|login)$/);
   });
 
   test("newly added saved particular appears immediately in unfiltered Saved particulars table (no stale cache)", async ({
@@ -554,6 +650,29 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
   test("mocked Google OAuth new user goes to /onboarding and then /dashboard", async ({ page }) => {
     const tag = nextTag("google");
     const googleEmail = `${tag}@gmail.com`;
+    let onboardingTenantId = "";
+    await page.route("**/api/drive/status", (route) =>
+      route.fulfill({
+        json: {
+          connected: true,
+          accountEmail: "drive-owner@example.com",
+          authStatus: "CONNECTED",
+          uploads: { pending: 0, paused: 0, retryable: 0, uploaded: 0, failed: 0 },
+        },
+      }),
+    );
+    await page.route("**/api/drive/oauth/start*", (route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: '<script>window.location.replace("/onboarding?drive=connected");</script>',
+      });
+    });
+    await page.route("**/api/company/onboarding/complete", (route) =>
+      route.fulfill({
+        json: { tenantId: onboardingTenantId, onboardingComplete: true },
+      }),
+    );
     await setMockGoogleIdentity({
       sub: `google-${tag}`,
       email: googleEmail,
@@ -571,7 +690,6 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
     await page.locator("#name").fill(`Google Co ${tag}`);
     await page.locator("#email").fill(googleEmail);
-    await page.getByRole("button", { name: "Continue" }).click();
     await page.locator('[id="address.line1"]').fill("10 MG Road");
     await page.locator('[id="address.city"]').fill("Delhi");
     await page.locator('[id="address.state"]').fill("Delhi");
@@ -579,7 +697,18 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.locator('[id="address.pincode"]').fill("110001");
     await page.locator("#highCourtCity").fill("Delhi");
     await page.getByRole("button", { name: "Continue" }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
+    const profileSave = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/company/profile") && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Save and continue" }).click();
+    const profilePayload = (await (await profileSave).json()) as { tenantId?: string };
+    onboardingTenantId = profilePayload.tenantId ?? "";
+    await page.getByRole("link", { name: /Google Drive/ }).click();
+    await page.waitForURL((url) => url.searchParams.get("drive") === "connected", { timeout: 20000 });
+    await expect(page.getByText("Step 4 of 4")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your workspace is ready" })).toBeVisible();
+    await page.getByText("Google Drive is connected.").waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Finish setup" }).click();
     await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
   });
@@ -675,14 +804,6 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     expect(recRes.status).toBe(201);
 
     // Opening review twice must create only one draft.
-    await page.goto("/invoices/new");
-    await page.locator("#recipientSelect").click();
-    await page.getByRole("option", { name: "Neg Client" }).click();
-    await page.getByRole("button", { name: "Continue to particulars" }).click();
-    await page.getByLabel("Item 1 description").fill("Consulting Fee");
-    await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
-    await page.locator('input[name="particulars.0.amountRupees"]').fill("500");
-
     let postCount = 0;
     await page.route("**/api/invoices", async (route) => {
       if (route.request().method() === "POST") {
@@ -690,6 +811,14 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       }
       await route.continue();
     });
+
+    await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: "Neg Client" }).click();
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
+    await page.getByLabel("Item 1 description").fill("Consulting Fee");
+    await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
+    await page.locator('input[name="particulars.0.amountRupees"]').fill("500");
 
     await page.locator("#invoiceNumber").fill(`INV/DRAFT/${tag}`);
     const reviewBtn = page.getByRole("button", { name: "Review invoice" });

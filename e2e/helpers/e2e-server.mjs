@@ -6,7 +6,7 @@ import net from "node:net";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 const ROOT = process.cwd();
 const APP_PORT = Number(process.env.E2E_PORT || 3299);
@@ -262,6 +262,25 @@ function createControlServer({ smtp, identityState, mongoUri }) {
       res.end(JSON.stringify({ ok: true }));
       return;
     }
+    if (req.method === "POST" && url.pathname === "/onboarding/complete") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (!mongoose.Types.ObjectId.isValid(data.tenantId)) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid tenantId" }));
+        return;
+      }
+      const tenantId = new mongoose.Types.ObjectId(data.tenantId);
+      const db = mongoose.connection.db;
+      const [tenantResult, userResult] = await Promise.all([
+        db.collection("tenants").updateOne({ _id: tenantId }, { $set: { onboardingCompleted: true } }),
+        db.collection("users").updateMany({ tenantId }, { $set: { onboardingComplete: true } }),
+      ]);
+      res.writeHead(tenantResult.matchedCount ? 200 : 404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: tenantResult.matchedCount > 0, usersUpdated: userResult.modifiedCount }));
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/oidc/identity") {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -370,7 +389,7 @@ async function waitForHealth() {
 }
 
 async function main() {
-  const mongod = await MongoMemoryServer.create();
+  const mongod = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   const mongoUri = mongod.getUri("invoice-e2e");
   await mongoose.connect(mongoUri);
 
@@ -416,6 +435,7 @@ async function main() {
       AUTH_GOOGLE_SECRET: "mock-google-secret",
       AUTH_GOOGLE_MOCK_ISSUER: OIDC_URL,
       E2E_ALLOW_MOCK_OIDC: "1",
+      NETLIFY: "true",
       SMTP_HOST: "127.0.0.1",
       SMTP_PORT: String(SMTP_PORT),
       SMTP_USER: "test",
