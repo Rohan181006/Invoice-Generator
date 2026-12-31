@@ -55,4 +55,3 @@ Invoice payment summaries and print models derive allocated totals from receipts
 - Delete Drive PDFs only when existing invoice retention rules permanently delete their invoice.
 - Keep legacy GridFS PDF blobs until Drive upload and download verification succeeds.
 - Tenant erasure follows existing privacy-erasure rules and must include the new tenant-owned collections.
-
