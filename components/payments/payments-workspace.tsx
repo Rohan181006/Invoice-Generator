@@ -6,7 +6,6 @@ import { CreditPanel } from "@/components/payments/credit-panel";
 import { InvoiceSelectionTable } from "@/components/payments/invoice-selection-table";
 import { ReceiptForm, type ReceiptFormValues } from "@/components/payments/receipt-form";
 import { ReceiptHistory } from "@/components/payments/receipt-history";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatINR, rupeesToPaise } from "@/lib/gst/money";
