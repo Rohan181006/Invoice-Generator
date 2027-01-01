@@ -1,13 +1,39 @@
 name: QA & Regression Suite
 
 on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full commit SHA of the selected release candidate
+        required: true
+        type: string
   pull_request:
     branches: [main]
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  candidate:
+    name: Verify release candidate SHA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check manually selected revision
+        env:
+          EXPECTED_SHA: ${{ inputs.release_sha }}
+          ACTUAL_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          echo "Workflow revision: $ACTUAL_SHA"
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "Release SHA does not match the selected ref." >&2
+            exit 1
+          fi
+
   unit-and-integration:
+    needs: candidate
     name: Unit & Integration Tests
     runs-on: ubuntu-latest
     steps:
@@ -23,6 +49,7 @@ jobs:
       - run: npm run test:int -- --coverage
 
   e2e:
+    needs: candidate
     name: Cross-Browser E2E, Security & Responsive
     runs-on: ubuntu-latest
     steps:
@@ -34,9 +61,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
-        # Pre-launch CI override while [[...]] placeholders remain in legal.config.ts; remove before production launch.
+        # Manual release verification must pass the production legal gate.
         env:
-          ALLOW_LEGAL_PLACEHOLDERS: "1"
+          ALLOW_LEGAL_PLACEHOLDERS: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
       - run: npm run test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -45,6 +72,7 @@ jobs:
           path: test-results/
 
   visual:
+    needs: candidate
     name: PDF Fidelity & Visual Regression (Required)
     runs-on: ubuntu-latest
     steps:
@@ -56,9 +84,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-        # Pre-launch CI override while [[...]] placeholders remain in legal.config.ts; remove before production launch.
         env:
-          ALLOW_LEGAL_PLACEHOLDERS: "1"
+          ALLOW_LEGAL_PLACEHOLDERS: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
       - run: npm run test:visual
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -67,6 +94,7 @@ jobs:
           path: test-results/
 
   a11y:
+    needs: candidate
     name: Accessibility WCAG 2.1 AA (Required)
     runs-on: ubuntu-latest
     steps:
@@ -78,9 +106,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-        # Pre-launch CI override while [[...]] placeholders remain in legal.config.ts; remove before production launch.
         env:
-          ALLOW_LEGAL_PLACEHOLDERS: "1"
+          ALLOW_LEGAL_PLACEHOLDERS: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
       - run: npm run test:a11y
       - if: failure()
         uses: actions/upload-artifact@v4
