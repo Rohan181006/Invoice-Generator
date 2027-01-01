@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
-export function getDriveWorkerOrigin(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function getDriveWorkerOrigin(env: Record<string, string | undefined> = process.env): string | undefined {
   return env.AUTH_URL?.trim() || env.DEPLOY_PRIME_URL?.trim() || env.URL?.trim() ||
     env.NEXT_PUBLIC_APP_URL?.trim() || undefined;
 }
