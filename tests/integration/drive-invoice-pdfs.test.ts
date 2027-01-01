@@ -1,4 +1,5 @@
 import "./setup";
+import { Readable } from "node:stream";
 
 import { Types } from "mongoose";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,7 +122,7 @@ describe("tenant Drive invoice PDF uploads", () => {
           mimeType: "application/pdf",
           parents: ["invoice-studio-folder"],
         }),
-        media: expect.objectContaining({ mimeType: "application/pdf" }),
+        media: expect.objectContaining({ mimeType: "application/pdf", body: expect.any(Readable) }),
       }),
       { timeout: 15_000 },
     );

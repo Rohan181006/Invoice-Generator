@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
 import { Types } from "mongoose";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { connectToDatabase } from "@/lib/db/mongoose";
@@ -532,7 +533,7 @@ async function uploadInvoicePdf(
             invoiceStudioVersionKey: input.versionKey,
           },
         },
-        media: { mimeType: "application/pdf", body: input.bytes },
+        media: { mimeType: "application/pdf", body: Readable.from([input.bytes]) },
         fields: "id",
       }, {
         timeout: 15_000,
