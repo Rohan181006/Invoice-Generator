@@ -25,6 +25,7 @@ declare module "next-auth" {
 
 declare module "@auth/core/jwt" {
   interface JWT {
+    loginMethod?: string;
     id: string;
     tenantId: string;
     role: Role;

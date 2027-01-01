@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { approvedOwnerEmail } from "@/lib/auth/google-policy";
 import { Types } from "mongoose";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import { companyTag, dashboardTag, safeRevalidateTag } from "@/lib/cache/tags";
@@ -85,6 +86,11 @@ export async function saveOnboardingProfileForUser(
   await connectToDatabase();
 
   if (!authUser.tenantId) {
+    const owner = await UserModel.findOne({ _id: authUser.userId, isActive: true })
+      .select("email googleId").lean();
+    if (!owner?.googleId || !approvedOwnerEmail(owner.email)) {
+      throw new ForbiddenError("Company creation requires an approved Google account");
+    }
     const tenant = await TenantModel.create({
       name: input.name,
       companyProfile: input,

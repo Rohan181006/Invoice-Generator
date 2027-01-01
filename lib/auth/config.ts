@@ -81,9 +81,12 @@ export const authConfig = {
         return false;
       }
 
+      if (pathname === "/link-google") return true;
+
       // Google sign-ups have no tenant yet; force /onboarding until company creation finishes.
       if (!user?.tenantId) {
-        if (pathname === "/onboarding" || pathname === "/api/company/profile") {
+        if (pathname === "/onboarding" || pathname === "/api/company/profile" ||
+            pathname === "/api/account/google-link") {
           return true;
         }
         if (pathname.startsWith("/api/")) {

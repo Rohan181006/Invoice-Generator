@@ -12,6 +12,10 @@ export interface IUser {
   passwordHash?: string;
   authProviders: AuthProvider[];
   googleId?: string;
+  googleLinkHash?: string;
+  googleLinkExpiresAt?: Date;
+  googleLinkSessionVersion?: number;
+  googleLinkedAt?: Date;
   avatarUrl?: string;
   emailVerified?: Date;
   lastPasswordResetAt?: Date;
@@ -54,6 +58,10 @@ const userSchema = new Schema<IUser>(
       unique: true,
       sparse: true,
     },
+    googleLinkHash: { type: String, select: false },
+    googleLinkExpiresAt: { type: Date, select: false },
+    googleLinkSessionVersion: { type: Number, select: false },
+    googleLinkedAt: { type: Date },
     avatarUrl: { type: String, default: "" },
     emailVerified: { type: Date },
     lastPasswordResetAt: { type: Date },

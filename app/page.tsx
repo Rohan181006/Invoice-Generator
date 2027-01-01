@@ -55,10 +55,10 @@ export default function HomePage() {
               Sign in
             </Link>
             <Link
-              href="/sign-up"
+              href="/sign-in"
               className="inline-flex min-h-11 items-center rounded-[8px] bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-soft transition-colors hover:bg-primary-hover"
             >
-              Create account
+              Access workspace
             </Link>
           </nav>
         </div>
@@ -76,10 +76,10 @@ export default function HomePage() {
                 before you print.
               </p>
               <Link
-                href="/sign-up"
+                href="/sign-in"
                 className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-[8px] bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"
               >
-                Create account
+                Access workspace
               </Link>
             </div>
             <div

@@ -16,6 +16,13 @@ const CTRL_PORT = Number(process.env.E2E_CTRL_PORT || 4198);
 const APP_URL = `http://localhost:${APP_PORT}`;
 const OIDC_URL = `http://127.0.0.1:${OIDC_PORT}`;
 
+function closeServer(server) {
+  return new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
+}
+
 function decodeQuotedPrintable(input) {
   return input
     .replace(/=\r?\n/g, "")
@@ -103,7 +110,7 @@ function createSmtpCaptureServer() {
   return {
     messages,
     start: () => new Promise((resolve) => server.listen(SMTP_PORT, "127.0.0.1", resolve)),
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => closeServer(server),
   };
 }
 
@@ -244,7 +251,7 @@ function createMockOidcServer(identityState) {
 
   return {
     start: () => new Promise((resolve) => server.listen(OIDC_PORT, "127.0.0.1", resolve)),
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => closeServer(server),
   };
 }
 
@@ -311,7 +318,8 @@ function createControlServer({ smtp, identityState, mongoUri }) {
       await db.collection("tenants").insertOne({
         _id: tenantId,
         name: data.companyName || "Seeded Corp",
-        onboardingCompleted: true,
+        onboardingCompleted: !data.incomplete,
+        ...(data.incomplete ? { invoiceNumberSetupCompleted: false } : {}),
         companyProfile: {
           name: data.companyName || "Seeded Corp",
           gstin: "07AABCS1429B1Z5",
@@ -347,10 +355,11 @@ function createControlServer({ smtp, identityState, mongoUri }) {
         name: data.name || "Seeded Owner",
         email,
         passwordHash,
-        authProviders: ["credentials"],
+        googleId: `seed:${email}`,
+        authProviders: ["google", "credentials"],
         role: data.role || "OWNER",
         isActive: true,
-        onboardingComplete: true,
+        onboardingComplete: !data.incomplete,
         sessionVersion: 0,
         createdAt: now,
         updatedAt: now,
@@ -371,7 +380,7 @@ function createControlServer({ smtp, identityState, mongoUri }) {
 
   return {
     start: () => new Promise((resolve) => server.listen(CTRL_PORT, "127.0.0.1", resolve)),
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => closeServer(server),
   };
 }
 
@@ -435,6 +444,14 @@ async function main() {
       AUTH_GOOGLE_SECRET: "mock-google-secret",
       AUTH_GOOGLE_MOCK_ISSUER: OIDC_URL,
       E2E_ALLOW_MOCK_OIDC: "1",
+      AUTH_GOOGLE_ONLY: "true",
+      APPROVED_OWNER_EMAILS: "google-onboarding-chromium@gmail.com,google-onboarding-firefox@gmail.com,google-onboarding-webkit@gmail.com",
+      DEPLOYMENT_MODE: "PUBLIC",
+      GOOGLE_DRIVE_CLIENT_ID: "",
+      GOOGLE_DRIVE_CLIENT_SECRET: "",
+      GOOGLE_DRIVE_REDIRECT_URI: "",
+      GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: "",
+      DRIVE_PDF_WORKER_SECRET: "",
       NETLIFY: "true",
       SMTP_HOST: "127.0.0.1",
       SMTP_PORT: String(SMTP_PORT),

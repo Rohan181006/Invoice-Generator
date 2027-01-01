@@ -3,7 +3,7 @@ import "./setup";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import mongoose from "mongoose";
 import { NextRequest } from "next/server";
-import { POST as signupHandler } from "@/app/api/auth/signup/route";
+import { createTenantWithOwner } from "@/services/tenant.service";
 import { PATCH as patchCompanyHandler } from "@/app/api/company/profile/route";
 import { POST as createInvoiceHandler } from "@/app/api/invoices/route";
 import { POST as finalizeInvoiceHandler } from "@/app/api/invoices/[id]/finalize/route";
@@ -66,15 +66,13 @@ afterAll(async () => {
 describe("Tenant-scoped data export, grievance submission, deletion, and retention", () => {
   it("exports strictly tenant-scoped JSON+CSV data and purges all deleted tenant rows & GridFS/PDF files", async () => {
     // Tenant A setup
-    await signupHandler(
-      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+    await createTenantWithOwner({
         companyName: "Tenant A Exports",
         name: "Owner A",
         email: "owner.a@example.com",
         password: "Password1!",
         confirmPassword: "Password1!",
-      }),
-    );
+      });
     const userA = (await UserModel.findOne({ email: "owner.a@example.com" }).lean())!;
     const ctxA = { id: userA._id.toString(), tenantId: userA.tenantId!.toString(), role: "OWNER" as const };
     setSessionIdentity(ctxA);
@@ -118,15 +116,13 @@ describe("Tenant-scoped data export, grievance submission, deletion, and retenti
     );
 
     // Tenant B setup (must remain untouched and excluded from Tenant A export)
-    await signupHandler(
-      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
+    await createTenantWithOwner({
         companyName: "Tenant B Private",
         name: "Owner B",
         email: "owner.b@example.com",
         password: "Password1!",
         confirmPassword: "Password1!",
-      }),
-    );
+      });
     const userB = (await UserModel.findOne({ email: "owner.b@example.com" }).lean())!;
     const tenantBId = userB.tenantId!.toString();
     await RecipientModel.create({

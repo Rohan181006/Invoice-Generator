@@ -1,4 +1,5 @@
 import { connectToDatabase } from "@/lib/db/mongoose";
+import { approvedOwnerEmail, googleAuthoritativeEmail } from "@/lib/auth/google-policy";
 import { isEmailAllowedForDeployment } from "@/lib/env";
 import { invalidateUserSessionCache } from "@/lib/auth/session-state";
 import type { Role } from "@/lib/tenancy/types";
@@ -11,6 +12,7 @@ export type GoogleOAuthProfile = {
   name?: string | null;
   picture?: string | null;
   sub?: string | null;
+  hd?: string | null;
 };
 
 export type ResolvedGoogleUser = {
@@ -26,8 +28,8 @@ export type ResolvedGoogleUser = {
 };
 
 /**
- * Resolve or create a user from a verified Google OIDC profile.
- * Never links when `email_verified !== true` and never trusts tenantId from external input.
+ * Resolve by Google subject. Existing accounts are linked only through the
+ * authenticated migration flow, never through an email match.
  */
 export async function resolveGoogleUser(input: {
   profile?: GoogleOAuthProfile | null;
@@ -36,10 +38,11 @@ export async function resolveGoogleUser(input: {
   userAgent?: string;
 }): Promise<ResolvedGoogleUser | null> {
   const profile = input.profile;
-  const googleId = (input.providerAccountId || profile?.sub || "").trim();
+  const googleId = (profile?.sub || "").trim();
   const email = (profile?.email || "").trim().toLowerCase();
 
-  if (!profile || profile.email_verified !== true || !email || !googleId) {
+  if (!profile || profile.email_verified !== true || !email || !googleId ||
+      input.providerAccountId !== googleId) {
     return null;
   }
   if (!isEmailAllowedForDeployment(email)) {
@@ -48,25 +51,9 @@ export async function resolveGoogleUser(input: {
 
   await connectToDatabase();
 
-  const existing = await UserModel.findOne({ email }).select("+passwordHash");
+  const existing = await UserModel.findOne({ googleId });
   if (existing) {
-    if (!existing.isActive) {
-      return null;
-    }
-    // Reject if the email is already bound to a different Google subject ID.
-    if (existing.googleId && existing.googleId !== googleId) {
-      return null;
-    }
-
-    // Account pre-hijacking defense: an attacker can register a victim's email
-    // with a password before the victim first uses Google. Google has verified
-    // this email, so the Google identity is the legitimate owner. On the first
-    // Google link, drop any previously set password and invalidate existing
-    // sessions so the squatter loses access.
-    const revokeUnverifiedCredentials = !existing.googleId && Boolean(existing.passwordHash);
-    const nextSessionVersion = revokeUnverifiedCredentials
-      ? (existing.sessionVersion ?? 0) + 1
-      : undefined;
+    if (!existing.isActive) return null;
 
     const updated = await UserModel.findOneAndUpdate(
       { _id: existing._id },
@@ -77,9 +64,7 @@ export async function resolveGoogleUser(input: {
           lastLoginAt: new Date(),
           ...(existing.emailVerified ? {} : { emailVerified: new Date() }),
           ...(existing.avatarUrl || !profile.picture ? {} : { avatarUrl: profile.picture }),
-          ...(nextSessionVersion === undefined ? {} : { sessionVersion: nextSessionVersion }),
         },
-        ...(revokeUnverifiedCredentials ? { $unset: { passwordHash: 1 } } : {}),
       },
       { new: true },
     ).lean();
@@ -95,7 +80,6 @@ export async function resolveGoogleUser(input: {
         action: "GOOGLE_LINK_OR_LOGIN",
         entity: "User",
         entityId: doc._id.toString(),
-        metadata: { credentialsRevoked: revokeUnverifiedCredentials },
       });
     }
 
@@ -111,6 +95,15 @@ export async function resolveGoogleUser(input: {
       isNewUser: false,
     };
   }
+
+  // Never bind an existing email to a new subject. A user must sign in with
+  // their existing credentials and explicitly link the account.
+  if (await UserModel.exists({ email })) return null;
+  if (!googleAuthoritativeEmail(profile)) return null;
+  const { acceptEmployeeApproval } = await import("@/services/access.service");
+  const employee = await acceptEmployeeApproval({ email, googleId, name: profile.name, image: profile.picture });
+  if (employee) return employee;
+  if (!approvedOwnerEmail(email)) return null;
 
   const displayName = (profile.name || "").trim() || email.split("@")[0] || "User";
   const created = await UserModel.create({

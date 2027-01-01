@@ -22,7 +22,7 @@ function mapOAuthError(code: string | null): string | null {
     return null;
   }
   if (code === "AccessDenied") {
-    return "Google sign-in was cancelled.";
+    return "Access was denied or sign-in was cancelled. Contact your administrator if you need access.";
   }
   return "Google sign-in could not be completed. Please try again.";
 }
@@ -53,7 +53,7 @@ function SignInUrlObserver({
   return null;
 }
 
-export function SignInForm({ embedded = false }: { embedded?: boolean }) {
+export function SignInForm({ embedded = false, legacyLogin = false }: { embedded?: boolean; legacyLogin?: boolean }) {
   const router = useRouter();
   const idPrefix = useId();
   const [toast, setToast] = useState<{
@@ -84,14 +84,14 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
       return;
     }
 
-    router.push("/dashboard");
+    router.push("/link-google");
     router.refresh();
   });
 
   return (
     <AuthLayout
       title="Sign in"
-      subtitle="Continue with your email and password."
+      subtitle="Access your Invoice Studio workspace."
       embedded={embedded}
     >
       {!embedded && (
@@ -106,7 +106,9 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
         embedded={embedded}
       />
 
-      <form onSubmit={onSubmit} className="space-y-5" noValidate>
+      {!legacyLogin && <GoogleAuthSection embedded={embedded} onError={(message) => setToast({ message, variant: "error" })} />}
+      {legacyLogin && <form onSubmit={onSubmit} className="space-y-5" noValidate>
+          <p className="text-sm text-muted-foreground">Existing password users can sign in here to link Google.</p>
           <AuthTextField
             id={`${idPrefix}-email`}
             label="Email"
@@ -162,16 +164,7 @@ export function SignInForm({ embedded = false }: { embedded?: boolean }) {
             </Link>
           </div>
 
-          <p className="text-center text-sm text-muted-foreground">
-            Don&apos;t have an account?{" "}
-            <Link
-              href="/sign-up"
-              className="font-bold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-muted-foreground"
-            >
-              Create one
-            </Link>
-          </p>
-      </form>
+      </form>}
     </AuthLayout>
   );
 }

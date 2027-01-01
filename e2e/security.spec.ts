@@ -38,18 +38,6 @@ test.describe("Browser security, auth bypass, headers, cookies, open redirect, a
     const email = `${tag}@example.com`;
     const password = "StrongPassword1!";
 
-    const setCookieHeaders: string[] = [];
-    page.on("response", async (res) => {
-      if (res.url().includes("/api/auth/callback/credentials")) {
-        const headers = await res.headersArray();
-        for (const h of headers) {
-          if (h.name.toLowerCase() === "set-cookie" && h.value.includes("session-token=")) {
-            setCookieHeaders.push(h.value);
-          }
-        }
-      }
-    });
-
     await signInSeededUserViaUi(page, {
       companyName: `Sec Co ${tag}`,
       name: "Security Owner",
@@ -58,7 +46,10 @@ test.describe("Browser security, auth bypass, headers, cookies, open redirect, a
     });
 
     // Session cookie flags check: verify wire Set-Cookie across all browsers, plus cookie jar flags
-    expect(setCookieHeaders.length).toBeGreaterThan(0);
+    const sessionResponse = await page.request.get("/api/auth/session");
+    const setCookieHeaders = sessionResponse.headersArray()
+      .filter((h) => h.name.toLowerCase() === "set-cookie" && h.value.includes("session-token="))
+      .map((h) => h.value);
     expect(setCookieHeaders.some((h) => /HttpOnly/i.test(h) && /SameSite=Lax/i.test(h))).toBe(true);
 
     const cookies = await context.cookies();
@@ -105,9 +96,7 @@ test.describe("Browser security, auth bypass, headers, cookies, open redirect, a
     // Open redirect check after sign out
     await context.clearCookies();
     await page.goto("/sign-in?callbackUrl=https://evil.attacker.com&redirect=https://evil.attacker.com");
-    await page.getByLabel("Email").fill(email);
-    await page.locator('input[type="password"]').fill(password);
-    await page.getByRole("button", { name: /Sign in/i }).click();
+    await page.getByRole("button", { name: "Continue with Google" }).click();
     await page.waitForURL((url) => new URL(url.toString()).hostname !== "evil.attacker.com", {
       timeout: 15000,
     });

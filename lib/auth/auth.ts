@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { cookies } from "next/headers";
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
@@ -6,6 +7,8 @@ import bcrypt from "bcryptjs";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { isEmailAllowedForDeployment } from "@/lib/env";
 import { resolveGoogleUser, type GoogleOAuthProfile } from "@/lib/auth/google-account";
+import { googleOnlyEnabled } from "@/lib/auth/google-policy";
+import { finishGoogleLink, GOOGLE_LINK_COOKIE } from "@/services/access.service";
 import { getUserSessionState } from "@/lib/auth/session-state";
 import { UserModel } from "@/models/user.model";
 import { loginSchema } from "@/schemas/auth";
@@ -38,13 +41,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             authorization: {
               params: {
                 scope: "openid email profile",
+                prompt: "select_account",
               },
             },
             ...(mockGoogleIssuer ? { issuer: mockGoogleIssuer } : {}),
           }),
         ]
       : []),
-    Credentials({
+    ...(!googleOnlyEnabled() ? [Credentials({
       credentials: {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
@@ -106,12 +110,37 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           onboardingComplete: Boolean(user.onboardingComplete),
         };
       },
-    }),
+    })] : []),
   ],
   callbacks: {
     ...authConfig.callbacks,
     async signIn({ user, account, profile }) {
       if (account?.provider === "google") {
+        const googleProfile = profile as GoogleOAuthProfile | undefined;
+        const cookieStore = await cookies();
+        const linkToken = cookieStore.get(GOOGLE_LINK_COOKIE)?.value;
+        if (linkToken) {
+          cookieStore.delete(GOOGLE_LINK_COOKIE);
+          const sub = googleProfile?.sub;
+          if (!sub || sub !== account.providerAccountId || googleProfile?.email_verified !== true ||
+              !googleProfile.email || !isEmailAllowedForDeployment(googleProfile.email)) return false;
+          try {
+            const current = await auth();
+            if (!current?.user?.id || current.user.revoked) return false;
+            const linked = await finishGoogleLink(linkToken, sub, current.user.id);
+            if (!linked) return false;
+            user.id = linked._id.toString();
+            user.name = linked.name;
+            user.email = linked.email;
+            user.tenantId = linked.tenantId?.toString() ?? "";
+            user.role = linked.role;
+            user.sessionVersion = linked.sessionVersion;
+            user.onboardingComplete = Boolean(linked.onboardingComplete);
+            return true;
+          } catch {
+            return false;
+          }
+        }
         const resolved = await resolveGoogleUser({
           profile: profile as GoogleOAuthProfile | undefined,
           providerAccountId: account.providerAccountId,
@@ -131,8 +160,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       return true;
     },
-    async jwt({ token, user, trigger }) {
+    async jwt({ token, user, trigger, account }) {
       if (user) {
+        token.loginMethod = account?.provider;
         token.id = user.id ?? token.sub ?? "";
         token.tenantId = user.tenantId ?? "";
         token.role = user.role;
@@ -142,7 +172,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return token;
       }
 
-      if (!token.id || token.revoked) {
+      if (!token.id || token.revoked || (googleOnlyEnabled() && token.loginMethod !== "google")) {
         return { ...token, id: "", tenantId: "", revoked: true };
       }
 

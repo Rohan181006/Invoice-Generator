@@ -69,10 +69,7 @@ export async function signInSeededUserViaUi(
   if (!seedRes.ok) {
     throw new Error(`Seed user failed: ${seedRes.status}`);
   }
-  await page.goto("/sign-in");
-  await page.getByLabel("Email").fill(opts.email);
-  await page.locator('input[type="password"]').fill(opts.password);
-  await page.getByRole("button", { name: /Sign in/i }).click();
+  await signInSeededGoogle(page, opts);
   await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
 }
 
@@ -152,13 +149,7 @@ export async function signUpAndOnboardViaUi(
     });
   });
 
-  await page.goto("/sign-up");
-  await page.getByLabel("Company name").fill(opts.companyName);
-  await page.getByLabel("Full name").fill(opts.name);
-  await page.getByLabel("Email").fill(opts.email);
-  await page.locator('input[autocomplete="new-password"]').first().fill(opts.password);
-  await page.locator('input[autocomplete="new-password"]').nth(1).fill(opts.password);
-  await page.getByRole("button", { name: /Create account/i }).click();
+  await seedOnboardingGoogle(page, opts);
   await page.waitForURL((url) => url.pathname === "/onboarding", { timeout: 20000 });
 
   // Step 1: Company details, address, and tax
@@ -215,34 +206,26 @@ export async function signUpAndOnboardViaUi(
   await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
 }
 
-export async function createSignedUpUserViaApi(
-  context: BrowserContext,
-  opts: {
-    companyName: string;
-    name: string;
-    email: string;
-    password: string;
-  },
-): Promise<{ page: Page }> {
-  const page = await context.newPage();
+async function signInSeededGoogle(page: Page, opts: { email: string; name: string }) {
+  await setMockGoogleIdentity({ sub: `seed:${opts.email.toLowerCase()}`, email: opts.email, name: opts.name });
   await page.goto("/sign-in");
-  const signupRes = await page.request.post("/api/auth/signup", {
-    data: {
-      companyName: opts.companyName,
-      name: opts.name,
-      email: opts.email,
-      password: opts.password,
-      confirmPassword: opts.password,
-    },
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+}
+
+async function seedOnboardingGoogle(page: Page, opts: { companyName: string; name: string; email: string; password: string }) {
+  const response = await fetch(`${CTRL_URL}/seed-user`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...opts, incomplete: true }),
   });
-  if (!signupRes.ok()) {
-    throw new Error(`API signup failed (${signupRes.status()}): ${await signupRes.text()}`);
-  }
-  await page.getByLabel("Email").fill(opts.email);
-  await page.locator('input[type="password"]').fill(opts.password);
-  await page.getByRole("button", { name: /Sign in/i }).click();
-  await page.waitForURL((url) => url.pathname === "/dashboard" || url.pathname === "/onboarding", {
-    timeout: 20000,
-  });
+  if (!response.ok) throw new Error(`Seed user failed: ${response.status}`);
+  await signInSeededGoogle(page, opts);
+}
+
+export async function createSignedUpUserViaApi(context: BrowserContext, opts: {
+  companyName: string; name: string; email: string; password: string;
+}): Promise<{ page: Page }> {
+  const page = await context.newPage();
+  await seedOnboardingGoogle(page, opts);
+  await page.waitForURL((url) => url.pathname === "/onboarding", { timeout: 20000 });
   return { page };
 }

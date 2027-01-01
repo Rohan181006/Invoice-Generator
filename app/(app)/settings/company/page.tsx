@@ -2,6 +2,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CompanyProfileForm } from "@/components/company/company-profile-form";
 import { DriveConnectionCard } from "@/components/settings/drive-connection-card";
+import { EmployeeAccessCard } from "@/components/settings/employee-access-card";
+import { googleOnlyEnabled } from "@/lib/auth/google-policy";
+import { connectToDatabase } from "@/lib/db/mongoose";
+import { UserModel } from "@/models/user.model";
+import { listEmployeeAccess } from "@/services/access.service";
 import { FormPageSkeleton } from "@/components/shell/page-skeletons";
 import { getTenantContext } from "@/lib/tenancy/context";
 import { hasRole } from "@/lib/tenancy/types";
@@ -11,10 +16,18 @@ async function CompanySettingsContent() {
   const ctx = await getTenantContext();
   const profile = await getCompanyProfile(ctx);
   const canManage = hasRole(ctx.role, "ADMIN");
+  await connectToDatabase();
+  const user = await UserModel.findById(ctx.userId).select("googleId").lean();
   return (
     <>
       <CompanyProfileForm initialProfile={profile} canEdit={canManage} />
       <DriveConnectionCard canManage={canManage} />
+      {canManage && <EmployeeAccessCard initialAccess={await listEmployeeAccess(ctx)} />}
+      {!googleOnlyEnabled() && !user?.googleId && (
+        <Link href="/link-google" className="inline-flex rounded border border-border px-4 py-3 font-semibold">
+          Link your Google sign-in
+        </Link>
+      )}
     </>
   );
 }

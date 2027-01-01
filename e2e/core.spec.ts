@@ -1,8 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
   apiPost,
-  clearEmails,
-  getCapturedEmails,
   setMockGoogleIdentity,
   signInSeededUserViaUi,
   signOutViaUi,
@@ -43,9 +41,9 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await expect(page.getByText("Meridian Cargo Services to Deccan Trade House")).toBeVisible();
     const invoicePreview = await page.getByRole("region", { name: "Example tax invoice" }).boundingBox();
     expect(invoicePreview?.width).toBeGreaterThan(1200);
-    await expect(page.getByRole("link", { name: "Create account" }).first()).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Access workspace" }).first()).toHaveAttribute(
       "href",
-      "/sign-up",
+      "/sign-in",
     );
     await expect(page.getByRole("link", { name: "Legal Center", exact: true })).toHaveAttribute(
       "href",
@@ -57,10 +55,8 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/sign-in");
 
-    await expect(page.getByRole("link", { name: "Create one", exact: true })).toHaveAttribute(
-      "href",
-      "/sign-up",
-    );
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: "Invoice Studio" })).toBeVisible();
     await expect(
       page.getByText("GST-ready invoicing, payments and A4 documents for Indian businesses."),
@@ -69,17 +65,9 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.setViewportSize({ width: 390, height: 840 });
     await page.goto("/sign-up");
 
-    await expect(page.getByRole("link", { name: "Sign in", exact: true }).first()).toHaveAttribute(
-      "href",
-      "/sign-in",
-    );
-    await expect(page.getByRole("heading", { name: "Create account" })).toBeVisible();
-    await expect(
-      page.getByRole("navigation", { name: "Legal navigation" }).getByRole("link", {
-        name: "Terms",
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Legal navigation" }).getByRole("link", { name: "Terms", exact: true })).toBeVisible();
     await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
   });
 
@@ -649,7 +637,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
 
   test("mocked Google OAuth new user goes to /onboarding and then /dashboard", async ({ page }) => {
     const tag = nextTag("google");
-    const googleEmail = `${tag}@gmail.com`;
+    const googleEmail = `google-onboarding-${test.info().project.name}@gmail.com`;
     let onboardingTenantId = "";
     await page.route("**/api/drive/status", (route) =>
       route.fulfill({
@@ -713,54 +701,11 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
   });
 
-  test("forgot-password flow via captured SMTP code updates password and signs in cleanly", async ({
-    page,
-  }) => {
-    const tag = nextTag("pwreset");
-    const email = `${tag}@example.com`;
-    await signInSeededUserViaUi(page, {
-      companyName: `Reset Co ${tag}`,
-      name: "Reset User",
-      email,
-      password: "OldPassword1!",
-    });
-
-    await signOutViaUi(page);
-
-    await clearEmails();
-    await page.goto("/forgot-password");
-    await page.getByLabel("Email").fill(email);
-    await page.getByRole("button", { name: "Send code" }).click();
-    await page.waitForURL((url) => url.pathname === "/verify-code", { timeout: 15000 });
-
-    let code = "";
-    await expect
-      .poll(
-        async () => {
-          const emails = await getCapturedEmails();
-          const match = emails.find((m) => m.to.includes(email))?.text.match(/\b(\d{6})\b/);
-          code = match?.[1] ?? "";
-          return code;
-        },
-        { timeout: 10000 },
-      )
-      .toMatch(/^\d{6}$/);
-
-    for (let i = 0; i < 6; i += 1) {
-      await page.getByLabel(`Digit ${i + 1} of 6`).fill(code[i]!);
+  test("retired password endpoints reject requests", async ({ page }) => {
+    for (const endpoint of ["/api/auth/signup", "/api/password/request", "/api/password/verify", "/api/password/reset"]) {
+      const response = await page.request.post(endpoint, { data: {} });
+      expect(response.status()).toBe(410);
     }
-    await page.getByRole("button", { name: "Verify code" }).click();
-    await page.waitForURL((url) => url.pathname === "/reset-password", { timeout: 15000 });
-
-    await page.getByLabel("New password").fill("NewStrongPass1!");
-    await page.getByLabel("Confirm password").fill("NewStrongPass1!");
-    await page.getByRole("button", { name: "Reset password" }).click();
-    await page.waitForURL((url) => url.pathname === "/sign-in", { timeout: 15000 });
-
-    await page.getByLabel("Email").fill(email);
-    await page.locator('input[type="password"]').fill("NewStrongPass1!");
-    await page.getByRole("button", { name: /Sign in/i }).click();
-    await page.waitForURL((url) => url.pathname === "/dashboard", { timeout: 20000 });
   });
 
   test("negative UI paths: validation errors, duplicate invoice number, double-click prevention, offline autosave recovery, session expiry", async ({

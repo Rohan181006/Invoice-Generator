@@ -254,18 +254,19 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
     expectPdfTextToContain(pdf15Parsed.pages[0]!.text, "Authorised signatory");
   });
 
-  test("visual baseline checks on public auth and invoice sheet screens", async ({ page }) => {
+  test("visual baseline check on Google sign-in", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/sign-in");
-    await expect(page).toHaveScreenshot("sign-in-light.png", {
-      maxDiffPixelRatio: 0.02,
-      fullPage: true,
-    });
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    // The reviewed baseline is captured on Windows. Other platforms use the semantic check.
+    if (process.platform === "win32") {
+      await expect(page).toHaveScreenshot("sign-in-light.png", {
+        maxDiffPixelRatio: 0.02,
+        fullPage: true,
+      });
+    }
 
     await page.goto("/sign-up");
-    await expect(page).toHaveScreenshot("sign-up-light.png", {
-      maxDiffPixelRatio: 0.02,
-      fullPage: true,
-    });
+    await expect(page).toHaveURL(/\/sign-in(?:\?|$)/);
   });
 });

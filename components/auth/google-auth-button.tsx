@@ -32,7 +32,7 @@ function GoogleLogoIcon() {
 export function GoogleAuthSection({
   disabled = false,
   embedded = false,
-  callbackUrl = "/dashboard",
+  callbackUrl = "/link-google",
   onError,
 }: {
   disabled?: boolean;

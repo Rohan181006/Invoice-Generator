@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { connectToDatabase, getDatabase } from "@/lib/db/mongoose";
 import { ensureGridFsIndexes, INVOICE_PDFS_BUCKET, TENANT_FILES_BUCKET } from "@/lib/gridfs/files";
 import { CounterModel } from "@/models/counter.model";
+import { EmployeeApprovalModel } from "@/models/employee-approval.model";
 import { InvoiceModel } from "@/models/invoice.model";
 import {
   PasswordResetRequestModel,
@@ -11,7 +12,6 @@ import { PrivacyJobModel } from "@/models/privacy-job.model";
 import { RateLimitBucketModel } from "@/models/rate-limit-bucket.model";
 import { RecipientParticularModel } from "@/models/recipient-particular.model";
 import { RecipientModel } from "@/models/recipient.model";
-import { SignupVerificationModel } from "@/models/signup-verification.model";
 import { UserModel } from "@/models/user.model";
 
 if (process.env.MONGODB_URI === undefined) {
@@ -71,7 +71,7 @@ async function main() {
     PasswordResetTokenModel.createIndexes(),
     PrivacyJobModel.createIndexes(),
     RateLimitBucketModel.createIndexes(),
-    SignupVerificationModel.createIndexes(),
+    EmployeeApprovalModel.createIndexes(),
     ensureGridFsIndexes(),
   ]);
 

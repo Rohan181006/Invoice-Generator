@@ -12,7 +12,6 @@ import { useState } from "react";
 import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 import { SignInForm } from "@/components/auth/sign-in-form";
-import { SignUpForm } from "@/components/auth/sign-up-form";
 import { VerifyCodeForm } from "@/components/auth/verify-code-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -257,7 +256,7 @@ export function UiShowcase() {
               Authentication Pages (Light &amp; Dark)
             </h2>
             <p className="text-sm text-muted-foreground">
-              Split-screen Sign In and Create Account views rendered in both Light and Dark themes.
+              Sign-in and account recovery views in light and dark themes.
             </p>
           </div>
 
@@ -270,18 +269,6 @@ export function UiShowcase() {
             <Badge>Sign In — Dark</Badge>
             <div className="dark">
               <SignInForm embedded />
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <Badge>Create Account — Light</Badge>
-            <SignUpForm embedded />
-          </div>
-
-          <div className="space-y-4">
-            <Badge>Create Account — Dark</Badge>
-            <div className="dark">
-              <SignUpForm embedded />
             </div>
           </div>
 

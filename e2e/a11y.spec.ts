@@ -133,13 +133,14 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
     expect(allViolations).toEqual([]);
   });
 
-  test("supports keyboard-only navigation, dialog Escape restoration, and aria-live form errors", async ({
+  test("supports keyboard focus and dialog Escape restoration", async ({
     page,
   }) => {
-    // Sign-in empty submit error announcement
+    // Google sign-in remains reachable by keyboard.
     await page.goto("/sign-in");
-    await page.getByRole("button", { name: /Sign in/i }).click();
-    await expect(page.locator('[aria-invalid="true"]').first()).toBeVisible();
+    const googleButton = page.getByRole("button", { name: "Continue with Google" });
+    await googleButton.focus();
+    await expect(googleButton).toBeFocused();
 
     const tag = `kbd-${Date.now()}`;
     await signInSeededUserViaUi(page, {

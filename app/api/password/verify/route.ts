@@ -1,3 +1,4 @@
+import { googleOnlyEnabled } from "@/lib/auth/google-policy";
 import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api/json";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
@@ -11,6 +12,7 @@ import {
 } from "@/services/password-reset.service";
 
 export async function POST(request: Request) {
+  if (googleOnlyEnabled()) return NextResponse.json({ error: "Password authentication is retired" }, { status: 410 });
   try {
     await assertSameOrigin();
 

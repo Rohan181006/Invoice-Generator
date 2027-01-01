@@ -11,12 +11,9 @@ import { PATCH as patchCompanyHandler } from "@/app/api/company/profile/route";
 import { POST as passwordRequestHandler } from "@/app/api/password/request/route";
 import { POST as passwordVerifyHandler } from "@/app/api/password/verify/route";
 import { POST as passwordResetHandler } from "@/app/api/password/reset/route";
-import { authConfig } from "@/lib/auth/config";
-import { resolveGoogleUser } from "@/lib/auth/google-account";
 import { resetRateLimit } from "@/lib/auth/rate-limit";
 import { setEmailHookForTest, type SendEmailInput } from "@/lib/email";
 import { getUserSessionState } from "@/lib/auth/session-state";
-import { AuditLogModel } from "@/models/audit-log.model";
 import { PasswordResetRequestModel, PasswordResetTokenModel } from "@/models/password-reset.model";
 import { TenantModel } from "@/models/tenant.model";
 import { UserModel } from "@/models/user.model";
@@ -72,156 +69,11 @@ afterAll(async () => {
 });
 
 describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", () => {
-  it("creates tenant + OWNER on signup and rejects duplicate emails", async () => {
-    const res1 = await signupHandler(
-      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
-        companyName: "QA Corp",
-        name: "QA Owner",
-        email: "qa.owner@example.com",
-        password: "Password1!",
-        confirmPassword: "Password1!",
-      }),
-    );
-    expect(res1.status).toBe(201);
-
-    const res2 = await signupHandler(
-      makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", {
-        companyName: "QA Corp 2",
-        name: "QA Owner 2",
-        email: "qa.owner@example.com",
-        password: "Password1!",
-        confirmPassword: "Password1!",
-      }),
-    );
-    expect(res2.status).toBe(409);
-  });
-
-  it("limits signup to thirty requests per trusted IP per hour", async () => {
-    const responses = [];
-    for (let index = 0; index < 31; index += 1) {
-      responses.push(
-        await signupHandler(
-          makeJsonRequest(
-            "http://localhost:3000/api/auth/signup",
-            "POST",
-            {},
-            { "x-forwarded-for": "198.51.100.42" },
-          ),
-        ),
-      );
-    }
-
-    expect(responses.slice(0, 30).map((response) => response.status)).toEqual(
-      Array.from({ length: 30 }, () => 400),
-    );
-    expect(responses[30]?.status).toBe(429);
-    const retryAfter = Number(responses[30]?.headers.get("Retry-After"));
-    expect(Number.isInteger(retryAfter)).toBe(true);
-    expect(retryAfter).toBeGreaterThan(0);
-    expect(retryAfter).toBeLessThanOrEqual(60 * 60);
-  });
-
-  it("allows distinct signup accounts from one shared IP below the trusted-IP limit", async () => {
-    const responses = await Promise.all(
-      Array.from({ length: 6 }, (_, index) =>
-        signupHandler(
-          makeJsonRequest(
-            "http://localhost:3000/api/auth/signup",
-            "POST",
-            {
-              companyName: `Shared IP Signup ${index}`,
-              name: "QA Owner",
-              email: `shared.ip.${index}@example.com`,
-              password: "Password1!",
-              confirmPassword: "Password1!",
-            },
-            { "x-forwarded-for": "198.51.100.43" },
-          ),
-        ),
-      ),
-    );
-
-    expect(responses.map((response) => response.status)).toEqual([201, 201, 201, 201, 201, 201]);
-  });
-
-  it("normalizes signup emails before applying the five-per-email limit", async () => {
-    const statuses = [];
-    let deniedResponse: Response | undefined;
-    for (let index = 0; index < 6; index += 1) {
-      const response = await signupHandler(
-        makeJsonRequest(
-          "http://localhost:3000/api/auth/signup",
-          "POST",
-          {
-            companyName: `Email Limit Corp ${index}`,
-            name: "QA Owner",
-            email: index % 2 === 0 ? " REPEATED.LIMIT@example.com " : "repeated.limit@example.com",
-            password: "Password1!",
-            confirmPassword: "Password1!",
-          },
-          { "x-forwarded-for": `198.51.100.${50 + index}` },
-        ),
-      );
-      statuses.push(response.status);
-      if (response.status === 429) deniedResponse = response;
-    }
-
-    expect(statuses).toEqual([201, 409, 409, 409, 409, 429]);
-    const retryAfter = Number(deniedResponse?.headers.get("Retry-After"));
-    expect(Number.isInteger(retryAfter)).toBe(true);
-    expect(retryAfter).toBeGreaterThan(0);
-    expect(retryAfter).toBeLessThanOrEqual(60 * 60);
-  });
-
-  it("provisions a private owner after the signup mailbox confirms the code", async () => {
-    vi.stubEnv("DEPLOYMENT_MODE", "PRIVATE");
-    vi.stubEnv("ALLOWED_EMAILS", "private.owner@example.com");
-    vi.stubEnv("SMTP_HOST", "mail.fixture.invalid");
-    vi.stubEnv("SMTP_USER", "fixture");
-    vi.stubEnv("SMTP_PASS", "fixture");
-    const signup = {
-      companyName: "Private QA Corp",
-      name: "QA Owner",
-      email: "private.owner@example.com",
-      password: "Password1!",
-      confirmPassword: "Password1!",
-    };
-
-    const challenge = await requestSignupCode(makeJsonRequest(
-      "http://localhost:3000/api/auth/signup/verification", "POST", { email: signup.email },
-    ));
-    expect(challenge.status).toBe(200);
-    expect(sentEmails[0]?.to).toBe(signup.email);
-    const verificationCode = sentEmails[0]?.text.match(/Verification code:\s*(\d{6})/)?.[1];
-    expect(verificationCode).toBeDefined();
-    expect(await challenge.text()).not.toContain(verificationCode);
-    expect(await UserModel.exists({ email: signup.email })).toBeNull();
-    expect(await TenantModel.exists({ name: signup.companyName })).toBeNull();
-
-    const responses = await Promise.all(Array.from({ length: 2 }, () => signupHandler(makeJsonRequest(
-      "http://localhost:3000/api/auth/signup", "POST", { ...signup, verificationCode },
-    ))));
-    expect(responses.map((response) => response.status).sort()).toEqual([201, 400]);
-    const owner = await UserModel.findOne({ email: signup.email }).lean();
-    expect(owner?.emailVerified).toBeInstanceOf(Date);
-    expect(await TenantModel.exists({ _id: owner?.tenantId })).toBeTruthy();
-  });
-
-  it("allows retry after a signup audit write fails", async () => {
-    const signup = {
-      companyName: "Retry QA Corp",
-      name: "QA Owner",
-      email: "retry.owner@example.com",
-      password: "Password1!",
-      confirmPassword: "Password1!",
-    };
-    vi.spyOn(AuditLogModel, "create").mockRejectedValueOnce(new Error("Temporary audit write failure"));
-    const submit = () => signupHandler(makeJsonRequest("http://localhost:3000/api/auth/signup", "POST", signup));
-
-    expect((await submit()).status).toBe(500);
-    expect(await UserModel.exists({ email: signup.email })).toBeNull();
-    expect(await TenantModel.exists({ name: signup.companyName })).toBeNull();
-    expect((await submit()).status).toBe(201);
+  it("retires public password registration endpoints", async () => {
+    expect((await signupHandler()).status).toBe(410);
+    expect((await requestSignupCode()).status).toBe(410);
+    expect(await UserModel.countDocuments()).toBe(0);
+    expect(await TenantModel.countDocuments()).toBe(0);
   });
 
   it("can retry a verified password reset after a password write fails", async () => {
@@ -394,48 +246,6 @@ describe("Auth integration, RBAC, CSRF, NoSQL injection, and OWASP API checks", 
       }
     }
     expect(got429).toBe(true);
-  });
-
-  it("enforces Google account linking rules and unverified rejection against real MongoDB", async () => {
-    const { tenant } = await createTenantWithOwner({
-      companyName: "Link Co",
-      name: "Existing User",
-      email: "linked@example.com",
-      password: "Password1!",
-    });
-
-    expect(
-      await resolveGoogleUser({
-        providerAccountId: "sub-unverified",
-        profile: { email: "linked@example.com", email_verified: false, sub: "sub-unverified" },
-      }),
-    ).toBeNull();
-
-    const linked = await resolveGoogleUser({
-      providerAccountId: "sub-verified",
-      profile: { email: "LINKED@example.com", email_verified: true, name: "Existing User", sub: "sub-verified" },
-    });
-    expect(linked?.tenantId).toBe(tenant._id.toString());
-    expect(await UserModel.countDocuments({ email: "linked@example.com" })).toBe(1);
-
-    // Pre-hijack defense: verifying the email via Google revokes any password
-    // and existing sessions created before the link (e.g. by an email squatter).
-    const linkedDoc = await UserModel.findOne({ email: "linked@example.com" })
-      .select("+passwordHash")
-      .lean();
-    expect(linkedDoc?.passwordHash).toBeUndefined();
-    expect(linked?.sessionVersion).toBe(1);
-
-    const newGoogle = await resolveGoogleUser({
-      providerAccountId: "sub-brandnew",
-      profile: { email: "brandnew@gmail.com", email_verified: true, name: "New Google", sub: "sub-brandnew" },
-    });
-    expect(newGoogle?.tenantId).toBe("");
-    const redir = authConfig.callbacks.authorized({
-      auth: { user: { id: newGoogle!.id, tenantId: "", role: "OWNER", sessionVersion: 0, onboardingComplete: false } } as never,
-      request: { nextUrl: new URL("http://localhost:3000/invoices"), url: "http://localhost:3000/invoices" } as never,
-    });
-    expect((redir as Response).headers.get("location")).toContain("/onboarding");
   });
 
   it("blocks unauthenticated callers, CSRF cross-origin requests, NoSQL injection payloads, and STAFF privilege escalation", async () => {
