@@ -8,6 +8,7 @@ import { InvoiceModel } from "@/models/invoice.model";
 import { InvoicePdfFileModel } from "@/models/invoice-pdf-file.model";
 import { TenantModel } from "@/models/tenant.model";
 import { createDriveApi } from "@/lib/drive/client";
+import { getDriveWorkerOrigin } from "@/lib/drive/worker-auth";
 import {
   getDriveOAuthClientForTenant,
   markDriveConnectionRequiresReauth,
@@ -322,8 +323,7 @@ export async function dispatchDrivePdfUploadJob(job: {
   versionKey: string;
 }): Promise<boolean> {
   const secret = process.env.DRIVE_PDF_WORKER_SECRET?.trim();
-  const baseUrl = process.env.URL?.trim() || process.env.AUTH_URL?.trim() ||
-    process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const baseUrl = getDriveWorkerOrigin();
   if (!secret || !baseUrl) return false;
   try {
     await connectToDatabase();
