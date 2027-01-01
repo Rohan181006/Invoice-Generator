@@ -339,6 +339,7 @@ export async function dispatchDrivePdfUploadJob(job: {
     if (!pending) return false;
     const response = await fetch(new URL("/.netlify/functions/drive-pdf-upload-background", baseUrl), {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${secret}`,
         "Content-Type": "application/json",
@@ -346,7 +347,7 @@ export async function dispatchDrivePdfUploadJob(job: {
       body: JSON.stringify(job),
       signal: AbortSignal.timeout(5_000),
     });
-    return response.ok;
+    return response.status === 202;
   } catch {
     return false;
   }

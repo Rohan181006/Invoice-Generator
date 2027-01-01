@@ -70,6 +70,6 @@ export const config = {
   matcher: [
     "/api/auth/:path*",
     "/api/password/:path*",
-    "/((?!api/auth|api/health|api/password|_next/static|_next/image|favicon.ico|.*\\.html$|sign-in|sign-up|login|signup|forgot-password|verify-code|reset-password|pdf-render|legal|terms|privacy|dpa|subprocessors|cookies|security).*)",
+    "/((?!api/auth|api/health|api/password|_next/static|_next/image|favicon.ico|.*\\.html$|\\.netlify/functions/drive-pdf-upload-background$|sign-in|sign-up|login|signup|forgot-password|verify-code|reset-password|pdf-render|legal|terms|privacy|dpa|subprocessors|cookies|security).*)",
   ],
 };
