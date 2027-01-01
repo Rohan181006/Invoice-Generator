@@ -188,7 +188,7 @@ export function InteractiveDashboard({
         </section>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Link href="/invoices" className="rounded-[12px] border border-border bg-card p-5 shadow-soft transition-colors hover:border-[var(--strong)]">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
