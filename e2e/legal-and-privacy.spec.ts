@@ -45,11 +45,9 @@ test.describe("Legal pages, cookie banner, and Privacy settings", () => {
 
     // Acknowledge cookie banner & confirm first-party cookie stored
     const gotItBtn = page.getByRole("button", { name: "Got it" });
-    if (await gotItBtn.isVisible().catch(() => false)) {
-      await gotItBtn.click();
-    }
-    const cookies = await context.cookies();
-    expect(cookies.some((c) => c.name === "invoice_cookie_consent")).toBe(true);
+    await expect(gotItBtn).toBeVisible();
+    await gotItBtn.click();
+    await expect.poll(async () => (await context.cookies()).some((c) => c.name === "invoice_cookie_consent")).toBe(true);
 
     // Navigate to Privacy & Data settings
     await page.goto("/settings/privacy");

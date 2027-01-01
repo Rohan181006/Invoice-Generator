@@ -81,11 +81,17 @@ test.describe("Responsive layout, overflow, mobile drawer, and touch target chec
             }
           }
 
-          return { docOverflow, clippedButtons, smallTouchTargets };
+          const overflowElements = docOverflow > 1
+            ? Array.from(document.querySelectorAll("body *"))
+                .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+                .slice(0, 12)
+                .map((el) => `${el.tagName}.${String(el.className).slice(0, 100)} (${Math.round(el.getBoundingClientRect().right)}px)`)
+            : [];
+          return { docOverflow, clippedButtons, smallTouchTargets, overflowElements };
         });
 
         if (metrics.docOverflow > 1) {
-          overflowViolations.push(`${route} @ ${vp.name}: +${metrics.docOverflow}px`);
+          overflowViolations.push(`${route} @ ${vp.name}: +${metrics.docOverflow}px [${metrics.overflowElements.join(", ")}]`);
         }
         if (metrics.clippedButtons.length > 0) {
           clippedViolations.push(`${route} @ ${vp.name}: ${metrics.clippedButtons.join(", ")}`);
