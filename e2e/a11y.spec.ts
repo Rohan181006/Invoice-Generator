@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { apiPost, signInSeededUserViaUi } from "./helpers/control";
+import { fillRequiredShipment } from "./helpers/shipment";
 
 function srgbChannel(value255: number): number {
   const srgb = value255 / 255;
@@ -168,6 +169,10 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
 
     // Keyboard Escape closes Remove confirmation modal cleanly
     await page.goto("/invoices/new");
+    await page.locator("#recipientSelect").click();
+    await page.getByRole("option", { name: "Kbd Client" }).click();
+    await fillRequiredShipment(page);
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
     await page.getByRole("button", { name: "Add Item" }).click();
     const removeBtn = page.getByRole("button", { name: "Remove" }).first();
     await removeBtn.focus();

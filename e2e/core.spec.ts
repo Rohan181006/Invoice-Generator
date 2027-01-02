@@ -835,6 +835,8 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto("/invoices/new");
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: "Sess Client" }).click();
+    await fillRequiredShipment(page);
+    await page.getByRole("button", { name: "Continue to particulars" }).click();
     await page.getByLabel("Item 1 description").fill("Expiry Check");
 
     await context.clearCookies();
