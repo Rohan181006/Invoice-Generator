@@ -152,6 +152,17 @@ afterAll(async () => {
 });
 
 describe("Tenant isolation, server recomputation, lifecycle, concurrency, and data integrity", () => {
+  it("rejects finalization without complete shipment details", async () => {
+    const { ctxA, recA } = await seedTwoTenants();
+    setSessionIdentity(ctxA);
+    const { invoice, params } = await createReferenceDraft(recA.id, { shipmentRows: [] });
+    const result = await finalizeInvoiceHandler(
+      makeJsonRequest(`http://localhost:3000/api/invoices/${invoice.id}/finalize`, "POST"),
+      { params },
+    );
+    expect(result.status).toBe(400);
+  });
+
   it("blocks Tenant B from reading, updating, deleting, downloading files, or querying any Tenant A resource", async () => {
     const { ctxA, ctxB, recA, recB } = await seedTwoTenants();
 

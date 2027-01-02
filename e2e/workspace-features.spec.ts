@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { apiPost, signInSeededUserViaUi, signUpAndOnboardViaUi } from "./helpers/control";
 import { buildReferenceInvoiceForm } from "../tests/fixtures/invoice-fixtures";
+import { fillRequiredShipment } from "./helpers/shipment";
 
 function uniqueTag(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -106,6 +107,8 @@ test.describe("Workspace features: onboarding queue, shared particulars, details
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: new RegExp(recipientName, "i") }).click();
     const continueButton = page.getByRole("button", { name: "Continue to particulars" });
+    await expect(continueButton).toBeDisabled();
+    await fillRequiredShipment(page);
     await expect(continueButton).toBeEnabled();
 
     await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();

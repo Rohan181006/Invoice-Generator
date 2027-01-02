@@ -16,6 +16,7 @@ import {
   type InvoiceCalculation,
 } from "./calculate";
 import { bpsToPercent, paiseToRupees, percentToBps, rupeesToPaise } from "./money";
+import { hasShipmentDetails } from "@/lib/invoices/shipment-row";
 
 export type InvoiceDraft = {
   recipientId: string;
@@ -161,11 +162,11 @@ export function toInvoiceDraft(values: InvoiceFormValues, issuerStateCode: strin
     };
   });
 
-  const shipmentRows = values.shipmentRows.map((row) => ({
+  const shipmentRows = values.shipmentRows.filter(hasShipmentDetails).map((row) => ({
     beSbNo: row.beSbNo ?? "",
     beSbDate: row.beSbDate ?? "",
     description: row.description ?? "",
-    duty: rupeesToPaise(row.dutyRupees),
+    duty: rupeesToPaise(row.dutyRupees ?? 0),
     assessableValue: rupeesToPaise(row.assessableValueRupees),
     packages: row.packages,
     weight: row.weight,

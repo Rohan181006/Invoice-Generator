@@ -7,6 +7,7 @@ import {
   signUpAndOnboardViaUi,
 } from "./helpers/control";
 import { buildReferenceInvoiceForm, VALID_RECIPIENT_FIXTURE } from "../tests/fixtures/invoice-fixtures";
+import { applyShipmentDate, fillRequiredShipment } from "./helpers/shipment";
 
 test.use({ timezoneId: "Asia/Kolkata" });
 
@@ -255,7 +256,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Select Recipient
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: new RegExp(recipientName, "i") }).click();
-    await page.getByRole("button", { name: "Add shipment row" }).click();
+    await applyShipmentDate(page, "beSbDate");
     await page.getByLabel("BE Number").fill("BE-2026-0142");
     await page.getByLabel("Shipment Description").fill("Industrial machinery parts");
     await page.getByLabel("Duty").fill("2400");
@@ -263,7 +264,9 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.getByLabel("Packages").fill("12");
     await page.getByLabel("Weight").fill("840");
     await page.getByLabel("HAWB No.").fill("HAWB-90814");
+    await applyShipmentDate(page, "hawbDate");
     await page.getByLabel("MAWB No.").fill("MAWB-23104");
+    await applyShipmentDate(page, "mawbDate");
     await page.getByRole("button", { name: "Continue to particulars" }).click();
 
     // Open & pick a date in the custom DatePicker
@@ -760,6 +763,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto("/invoices/new");
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: "Neg Client" }).click();
+    await fillRequiredShipment(page);
     await page.getByRole("button", { name: "Continue to particulars" }).click();
     await page.getByLabel("Item 1 description").fill("Consulting Fee");
     await page.getByRole("button", { name: /SAC & GST rates/i }).first().click();
@@ -778,6 +782,7 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     await page.goto("/invoices/new");
     await page.locator("#recipientSelect").click();
     await page.getByRole("option", { name: "Neg Client" }).click();
+    await fillRequiredShipment(page);
     await page.getByRole("button", { name: "Continue to particulars" }).click();
     const listBefore = (await (await page.request.get("/api/invoices")).json()) as {
       items: Array<{ invoiceNumber: string }>;

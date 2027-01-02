@@ -3,6 +3,8 @@ import { dashboardTag, invoicesTag, safeRevalidateTag } from "@/lib/cache/tags";
 import { connectToDatabase } from "@/lib/db/mongoose";
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { formatINR, rupeesToPaise } from "@/lib/gst/money";
+import { toInvoiceFormValues } from "@/lib/gst/invoice-mapper";
+import { getShipmentRequirementErrors } from "@/lib/invoices/shipment-row";
 import { toInvoiceDetail } from "@/lib/invoices/serialize";
 import { buildTenantFilter, scopedFindOneAndUpdate, toObjectId } from "@/lib/tenancy/scope";
 import type { TenantContext } from "@/lib/tenancy/types";
@@ -57,6 +59,8 @@ export async function finalizeInvoice(
   if (invoice.status !== "DRAFT") {
     throw new ValidationError("Only draft invoices can be finalized");
   }
+  const shipmentErrors = getShipmentRequirementErrors(toInvoiceFormValues(invoice).shipmentRows);
+  if (shipmentErrors.length) throw new ValidationError(shipmentErrors.join(" "));
   if (invoice.particulars.length === 0 || invoice.totals.grandTotal <= 0) {
     throw new ValidationError("Add at least one particular with a positive total before finalizing");
   }

@@ -30,7 +30,9 @@ export const shipmentRowFormSchema = z.object({
   beSbNo: z.string().trim().max(50).optional(),
   beSbDate: optionalDateSchema,
   description: z.string().trim().max(500).optional(),
-  dutyRupees: z.number().min(0).max(maxRupees),
+  dutyRupees: z.number().min(0).max(maxRupees).nullable().refine(
+    (value): boolean => value !== null, "Enter duty, including 0 if no duty applies",
+  ),
   assessableValueRupees: z.number().min(0).max(maxRupees),
   packages: z.number().int().min(0).max(1000000),
   weight: z.number().min(0).max(1000000),

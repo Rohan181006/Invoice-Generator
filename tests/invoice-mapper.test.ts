@@ -37,6 +37,18 @@ const values: InvoiceFormValues = {
 };
 
 describe("invoice draft mapping", () => {
+  it("omits an untouched shipment row from the saved invoice", () => {
+    const draft = toInvoiceDraft({
+      ...values,
+      shipmentRows: [{
+        beSbNo: "", beSbDate: "", description: "", dutyRupees: 0,
+        assessableValueRupees: 0, packages: 0, weight: 0,
+        hawbNo: "", hawbDate: "", mawbNo: "", mawbDate: "",
+      }],
+    }, "27");
+    expect(draft.shipmentRows).toEqual([]);
+  });
+
   it("recomputes GST type and totals server-side from form values", () => {
     const draft = toInvoiceDraft(values, "27");
     expect(draft.gstType).toBe("INTER_STATE");

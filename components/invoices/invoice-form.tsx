@@ -45,6 +45,7 @@ import { DEFAULT_ACCENT_COLOR } from "@/lib/company/accent";
 import { jurisdictionSentence } from "@/lib/company/jurisdiction";
 import { determineGstType, type GstType } from "@/lib/gst/calculate";
 import { SHIPMENT_FIELD_LABELS } from "@/lib/invoices/shipment-labels";
+import { emptyShipmentRow, getShipmentRequirementErrors } from "@/lib/invoices/shipment-row";
 import {
   calculateFromForm,
   mergeNotesIntoTerms,
@@ -153,7 +154,8 @@ function isBlankParticularRow(row: InvoiceParticularFormValue): boolean {
 
 function buildDefaults(props: Props): InvoiceFormValues {
   if (props.initialInvoice) {
-    return props.initialInvoice.values;
+    const values = props.initialInvoice.values;
+    return { ...values, shipmentRows: values.shipmentRows.length ? values.shipmentRows : [emptyShipmentRow()] };
   }
 
   return {
@@ -167,7 +169,7 @@ function buildDefaults(props: Props): InvoiceFormValues {
     issuerBillNumber: "",
     recipientName: "",
     recipientGstin: "",
-    shipmentRows: [],
+    shipmentRows: [emptyShipmentRow()],
     particulars: [
       {
         description: "",
@@ -222,6 +224,7 @@ function Field({
   step,
   placeholder,
   disabled = false,
+  emptyAsNull = false,
 }: {
   name: FieldPath<InvoiceFormValues>;
   label: string;
@@ -229,6 +232,7 @@ function Field({
   step?: string;
   placeholder?: string;
   disabled?: boolean;
+  emptyAsNull?: boolean;
 }) {
   const { register } = useFormContext<InvoiceFormValues>();
 
@@ -238,7 +242,9 @@ function Field({
 
   if (type === "number") {
     const allowDecimal = step !== "1";
-    const registration = register(name, { setValueAs: parseNumericInput });
+    const registration = register(name, {
+      setValueAs: (value) => emptyAsNull && String(value ?? "").trim() === "" ? null : parseNumericInput(value),
+    });
     return (
       <div className="space-y-1.5">
         <Label htmlFor={name} className="text-xs font-medium text-muted-foreground">
@@ -1174,12 +1180,14 @@ export function InvoiceForm(props: Props) {
     }
   }, [flushDraft]);
 
+  const shipmentErrors = getShipmentRequirementErrors(watchedValues.shipmentRows ?? []);
+  const shipmentConfirmed = detailsConfirmed && shipmentErrors.length === 0;
   const detailsComplete = Boolean(
     recipientId &&
       invoiceDateValue &&
       watchedValues.recipientName?.trim() &&
       watchedValues.placeOfSupplyStateCode &&
-      watchedValues.gstType,
+      watchedValues.gstType && shipmentErrors.length === 0,
   );
   const draftValidation = useMemo(
     () => invoiceFormSchema.safeParse(watchedValues),
@@ -1188,7 +1196,7 @@ export function InvoiceForm(props: Props) {
   const missingHighCourtCity = !(props.issuerProfile?.highCourtCity ?? "").trim();
   const printDisabledReason = missingHighCourtCity
     ? "Add High Court city in Company settings before printing or downloading."
-    : !detailsConfirmed
+    : !shipmentConfirmed
       ? "Confirm Shipment & GST details before printing or downloading."
       : !draftValidation.success
         ? "Complete all required invoice fields before printing or downloading."
@@ -1415,8 +1423,8 @@ export function InvoiceForm(props: Props) {
                           Shipment &amp; GST details
                         </h2>
                         <p className="mt-0.5 text-sm text-muted-foreground">
-                          Confirm GST details before entering amounts. Shipment row values are
-                          optional.
+                          Enter the shipment details and either a HAWB or MAWB number and date
+                          before entering amounts. Zero duty is allowed.
                         </p>
                       </div>
                     </div>
@@ -1424,21 +1432,7 @@ export function InvoiceForm(props: Props) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        shipmentArray.append({
-                          beSbNo: "",
-                          beSbDate: "",
-                          description: "",
-                          dutyRupees: 0,
-                          assessableValueRupees: 0,
-                          packages: 0,
-                          weight: 0,
-                          hawbNo: "",
-                          hawbDate: "",
-                          mawbNo: "",
-                          mawbDate: "",
-                        })
-                      }
+                      onClick={() => shipmentArray.append(emptyShipmentRow())}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       Add shipment row
@@ -1498,6 +1492,7 @@ export function InvoiceForm(props: Props) {
                         label={SHIPMENT_FIELD_LABELS.dutyRupees}
                         type="number"
                         step="0.01"
+                        emptyAsNull
                       />
                       <Field
                         name={`shipmentRows.${index}.assessableValueRupees`}
@@ -1567,8 +1562,14 @@ export function InvoiceForm(props: Props) {
                     </div>
                   ))}
 
+                  {shipmentErrors.length > 0 && (
+                    <p className="text-sm text-destructive" role="status">
+                      {shipmentErrors.join(" ")}
+                    </p>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-panel px-3 py-2.5">
-                    {detailsConfirmed ? (
+                    {shipmentConfirmed ? (
                       <p className="flex items-center gap-2 text-sm font-medium text-status-paid">
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                         Shipment &amp; GST details confirmed.
@@ -1578,7 +1579,7 @@ export function InvoiceForm(props: Props) {
                         Confirm shipment and GST details to enter amounts.
                       </p>
                     )}
-                    {!detailsConfirmed && (
+                    {!shipmentConfirmed && (
                       <Button
                         type="button"
                         size="sm"
@@ -1646,7 +1647,7 @@ export function InvoiceForm(props: Props) {
                     </Button>
                   </div>
 
-                  {!detailsConfirmed && (
+                  {!shipmentConfirmed && (
                     <p className="rounded-[8px] border border-border bg-status-partial-bg px-3 py-2 text-xs font-medium text-status-partial">
                       Amounts are locked until you confirm Shipment &amp; GST details above.
                     </p>
@@ -1666,7 +1667,7 @@ export function InvoiceForm(props: Props) {
                           type="button"
                           size="sm"
                           onClick={addFromShared}
-                          disabled={sharedSelectedIds.size === 0 || !detailsConfirmed}
+                          disabled={sharedSelectedIds.size === 0 || !shipmentConfirmed}
                         >
                           Add selected ({sharedSelectedIds.size})
                         </Button>
@@ -1778,7 +1779,7 @@ export function InvoiceForm(props: Props) {
                           type="button"
                           size="sm"
                           onClick={addFromLibrary}
-                          disabled={selectedIds.size === 0 || !detailsConfirmed}
+                          disabled={selectedIds.size === 0 || !shipmentConfirmed}
                         >
                           Add selected ({selectedIds.size})
                         </Button>
@@ -1882,7 +1883,7 @@ export function InvoiceForm(props: Props) {
                         expanded={Boolean(expandedItems[index])}
                         canMoveDown={index < particularsArray.fields.length - 1}
                         canRemove={particularsArray.fields.length > 1}
-                        amountsUnlocked={detailsConfirmed}
+                        amountsUnlocked={shipmentConfirmed}
                         onToggleExpand={toggleExpandItem}
                         onSaveToLibrary={saveRowToLibrary}
                         onMoveRow={moveItemRow}
