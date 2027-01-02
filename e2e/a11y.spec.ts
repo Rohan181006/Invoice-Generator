@@ -174,7 +174,10 @@ test.describe("Accessibility (WCAG 2.1 AA), keyboard focus, ARIA, and theme toke
     await fillRequiredShipment(page);
     await page.getByRole("button", { name: "Continue to particulars" }).click();
     await page.getByRole("button", { name: "Add Item" }).click();
-    const removeBtn = page.getByRole("button", { name: "Remove" }).first();
+    const particulars = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Particulars", exact: true }),
+    });
+    const removeBtn = particulars.getByRole("button", { name: "Remove" }).first();
     await removeBtn.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Remove item?")).toBeVisible();
