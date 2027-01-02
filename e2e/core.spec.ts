@@ -321,10 +321,11 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
       const expandButtons = page.getByRole("button", { name: /SAC & GST rates/i });
       // Collapse/expand check: ensure rate fields for row i are visible
       const amtInput = page.locator(`input[name="particulars.${i}.amountRupees"]`);
-      if (!(await amtInput.isVisible())) {
+      const taxTypeInput = page.locator(`select[name="particulars.${i}.taxType"]`);
+      if (!(await taxTypeInput.isVisible())) {
         await expandButtons.nth(i).click();
       }
-      await page.locator(`select[name="particulars.${i}.taxType"]`).selectOption(refLines[i]!.taxType);
+      await taxTypeInput.selectOption(refLines[i]!.taxType);
       await amtInput.fill(refLines[i]!.amount);
       await page.locator(`input[name="particulars.${i}.cgstPercent"]`).fill(refLines[i]!.cgst);
       await page.locator(`input[name="particulars.${i}.sgstPercent"]`).fill(refLines[i]!.sgst);
