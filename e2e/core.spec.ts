@@ -291,8 +291,8 @@ test.describe("Core user workflows across Chromium, Firefox, and WebKit", () => 
     // Verify Move Up/Down & Remove row with confirm modal
     await page.getByRole("button", { name: "Add Item" }).click();
     await page.getByLabel("Item 2 description").fill("Temporary Second Row");
-    const firstParticularRow = page.getByLabel("Item 1 description").locator("xpath=..");
-    const secondParticularRow = page.getByLabel("Item 2 description").locator("xpath=..");
+    const firstParticularRow = page.getByLabel("Item 1 description").locator("xpath=../..");
+    const secondParticularRow = page.getByLabel("Item 2 description").locator("xpath=../..");
     await firstParticularRow.getByRole("button", { name: "Down", exact: true }).click();
     await expect(page.getByLabel("Item 2 description")).toHaveValue("Library Warehouse Charge");
     await secondParticularRow.getByRole("button", { name: "Up", exact: true }).click();
