@@ -3,7 +3,7 @@ import type { ShipmentRowFormValue } from "@/schemas/invoice";
 export function emptyShipmentRow(): ShipmentRowFormValue {
   return {
     beSbNo: "", beSbDate: "", description: "", dutyRupees: null,
-    assessableValueRupees: 0, packages: 0, weight: 0,
+    assessableValueRupees: null, packages: null, weight: null,
     hawbNo: "", hawbDate: "", mawbNo: "", mawbDate: "",
   };
 }
@@ -24,9 +24,9 @@ export function getShipmentRequirementErrors(rows: ShipmentRowFormValue[]): stri
     if (!row.beSbDate?.trim()) missing.push("BE Date");
     if (!row.description?.trim()) missing.push("Shipment Description");
     if (row.dutyRupees === null || !Number.isFinite(row.dutyRupees) || row.dutyRupees < 0) missing.push("Duty");
-    if (!(row.assessableValueRupees > 0)) missing.push("Assessable Value");
-    if (!(row.packages > 0)) missing.push("Packages");
-    if (!(row.weight > 0)) missing.push("Weight");
+    if (!((row.assessableValueRupees ?? 0) > 0)) missing.push("Assessable Value");
+    if (!((row.packages ?? 0) > 0)) missing.push("Packages");
+    if (!((row.weight ?? 0) > 0)) missing.push("Weight");
     const hawb = Boolean(row.hawbNo?.trim());
     const mawb = Boolean(row.mawbNo?.trim());
     if (!hawb && !mawb) missing.push("HAWB or MAWB Number and Date");

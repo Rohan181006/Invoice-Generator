@@ -9,6 +9,15 @@ const valid = {
 };
 
 describe("shipment requirements", () => {
+  it("starts required shipment numbers blank and still requires positive values", () => {
+    const row = emptyShipmentRow();
+    expect([row.assessableValueRupees, row.packages, row.weight]).toEqual([null, null, null]);
+    expect(shipmentRowFormSchema.safeParse(row).success).toBe(false);
+    expect(getShipmentRequirementErrors([{ ...valid, assessableValueRupees: null, packages: null, weight: null }]).join())
+      .toContain("Assessable Value, Packages, Weight");
+    expect(shipmentRowFormSchema.safeParse({ ...valid, assessableValueRupees: null, packages: null, weight: null }).success).toBe(true);
+  });
+
   it("requires shipment details and at least one airway bill", () => {
     expect(getShipmentRequirementErrors([]).length).toBeGreaterThan(0);
     expect(getShipmentRequirementErrors([emptyShipmentRow()]).length).toBeGreaterThan(0);

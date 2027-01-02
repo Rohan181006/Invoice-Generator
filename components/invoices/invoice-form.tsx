@@ -362,11 +362,20 @@ const ParticularItemRow = memo(function ParticularItemRow({
   const { register } = useFormContext<InvoiceFormValues>();
   return (
     <div className="space-y-2.5 rounded-[12px] border border-border bg-card p-3">
-      <Input
-        aria-label={`Item ${index + 1} description`}
-        placeholder={`Item #${index + 1} description`}
-        {...register(`particulars.${index}.description`)}
-      />
+      <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+        <Input
+          aria-label={`Item ${index + 1} description`}
+          placeholder={`Item #${index + 1} description`}
+          {...register(`particulars.${index}.description`)}
+        />
+        <Field
+          name={`particulars.${index}.amountRupees`}
+          label="Amount (Rs)"
+          type="number"
+          step="0.01"
+          disabled={!amountsUnlocked}
+        />
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <button
@@ -433,13 +442,6 @@ const ParticularItemRow = memo(function ParticularItemRow({
               <option value="NON_TAXABLE">Non-taxable</option>
             </select>
           </div>
-          <Field
-            name={`particulars.${index}.amountRupees`}
-            label="Amount (Rs)"
-            type="number"
-            step="0.01"
-            disabled={!amountsUnlocked}
-          />
           <Field
             name={`particulars.${index}.cgstPercent`}
             label="CGST %"
@@ -1499,18 +1501,21 @@ export function InvoiceForm(props: Props) {
                         label={SHIPMENT_FIELD_LABELS.assessableValueRupees}
                         type="number"
                         step="0.01"
+                        emptyAsNull
                       />
                       <Field
                         name={`shipmentRows.${index}.packages`}
                         label={SHIPMENT_FIELD_LABELS.packages}
                         type="number"
                         step="1"
+                        emptyAsNull
                       />
                       <Field
                         name={`shipmentRows.${index}.weight`}
                         label={SHIPMENT_FIELD_LABELS.weight}
                         type="number"
                         step="0.001"
+                        emptyAsNull
                       />
                       <Field
                         name={`shipmentRows.${index}.hawbNo`}
