@@ -200,7 +200,7 @@ export const InvoiceDocument = memo(function InvoiceDocument({
               <th>{SHIPMENT_FIELD_LABELS.description}</th>
               <th className="text-right">{SHIPMENT_FIELD_LABELS.dutyRupees}</th>
               <th className="text-right">{SHIPMENT_FIELD_LABELS.assessableValueRupees}</th>
-              <th className="text-right">{SHIPMENT_FIELD_LABELS.packages}</th>
+              <th className="text-right" aria-label={SHIPMENT_FIELD_LABELS.packages}>PKGS</th>
               <th className="text-right">{SHIPMENT_FIELD_LABELS.weight}</th>
               <th>
                 <div>{SHIPMENT_FIELD_LABELS.hawbNo}</div>

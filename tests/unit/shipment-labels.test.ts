@@ -122,7 +122,8 @@ describe("shipment field labels", () => {
     expect(shipmentTable).toBeDefined();
     expect(shipmentTable?.match(/<th(?:\s|>)/g)).toHaveLength(8);
     expect(markup).not.toContain("doc-monogram");
-    for (const label of labels) {
+    expect(shipmentTable).toContain(">PKGS</th>");
+    for (const label of labels.filter((label) => label !== "Packages")) {
       expect(markup).toContain(label);
     }
     for (const value of [
