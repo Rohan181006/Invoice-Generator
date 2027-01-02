@@ -130,7 +130,7 @@ test.describe("PDF generation, multi-page fidelity, XSS escaping, and visual che
       "SHIPMENT DESCRIPTION",
       "DUTY",
       "ASSESSABLE VALUE",
-      "PACKAGES",
+      "PKGS",
       "WEIGHT",
       "HAWB NO.",
       "HAWB DATE",
